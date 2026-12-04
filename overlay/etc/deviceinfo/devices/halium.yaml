@@ -6,7 +6,5 @@ a70q:
     - Portrait
     - Landscape
     - InvertedLandscape
-  MirAndroidPlatformServerPartialUpdates:
-    - true
   XwaylandShm:
     - true

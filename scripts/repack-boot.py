@@ -15,6 +15,8 @@ def repack(
     new_kernel_path: str | None = None,
     new_ramdisk_path: str | None = None,
     extra_cmdline_args: list[str] | None = None,
+    ramdisk_addr_override: int | None = None,
+    second_addr_override: int | None = None,
 ) -> None:
     with open(orig_boot, "rb") as f:
         orig = f.read()
@@ -52,6 +54,12 @@ def repack(
     if new_ramdisk_path:
         with open(new_ramdisk_path, "rb") as f:
             ramdisk = f.read()
+        if r_addr == 0 and ramdisk_addr_override is None:
+            r_addr = 0x02000000
+    if ramdisk_addr_override is not None:
+        r_addr = ramdisk_addr_override
+    if second_addr_override is not None:
+        s_addr = second_addr_override
 
     full_cmdline = (cmdline + " " + extra_cmdline).strip()
     for arg in extra_cmdline_args or []:
@@ -114,8 +122,26 @@ def main() -> None:
         default=["loop.max_part=7"],
         help="Extra kernel cmdline argument(s) to append",
     )
+    parser.add_argument(
+        "--ramdisk-addr",
+        type=lambda x: int(x, 0),
+        help="Override ramdisk load address (auto-sets 0x02000000 if orig has 0x0)",
+    )
+    parser.add_argument(
+        "--second-addr",
+        type=lambda x: int(x, 0),
+        help="Override second-stage load address (e.g. 0x00f00000)",
+    )
     args = parser.parse_args()
-    repack(args.orig, args.out, args.kernel, args.ramdisk, args.cmdline_add)
+    repack(
+        args.orig,
+        args.out,
+        args.kernel,
+        args.ramdisk,
+        args.cmdline_add,
+        args.ramdisk_addr,
+        args.second_addr,
+    )
 
 
 if __name__ == "__main__":

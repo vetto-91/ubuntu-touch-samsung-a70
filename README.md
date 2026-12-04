@@ -1,66 +1,88 @@
 # Ubuntu Touch 24.04 (Noble) for Samsung Galaxy A70 (`a70q` / SM-A705FN)
 
-Unofficial adaptation of **Ubuntu Touch 24.04-2.x** (UBports, `arm64/android9plus`) on top of the **Halium 9** port for the Samsung Galaxy A70 (`a70q`) originally created by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
+Unofficial **Ubuntu Touch 24.04 (Noble)** port for the **Samsung Galaxy A70 (`SM-A705FN`, codename `a70q`, Snapdragon 675 / `sm6150`)**.
 
-## Upstream References
+This repository contains:
+- **Halium 11 port (Recommended, WIP)**: Linux **4.14.190** (`LineageOS/android_kernel_samsung_sm6150`, `lineage-21`) + Samsung stock Android 11 vendor (`A705FNXXU5DXD2`) + UBports Halium 11 GSI + Ubuntu Touch 24.04.
+  - **Current status**: Boots into Lomiri UI with working touchscreen (no touch-freeze bug). Full hardware verification (Wi-Fi, Bluetooth, Audio, Camera, RIL, Sensors) and USB `adbd` reconnect fix are next.
+- **Halium 9 port (Legacy)**: Based on the original Halium 9 port by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
+
+---
+
+## Halium 11 + Linux 4.14.190 (Recommended)
+
+### Upstream Components
+- **Kernel**: [LineageOS/android_kernel_samsung_sm6150](https://github.com/LineageOS/android_kernel_samsung_sm6150) (`lineage-21`, Linux 4.14.190)
+- **Android GSI**: UBports official Halium 11 `arm64` GSI (`halium_halium_arm64.tar.xz`)
+- **Vendor / DTBO / Boot base**: Samsung stock Android 11 firmware (`SM-A705FN`, `A705FNXXU5DXD2`, U5 bootloader)
+- **Rootfs**: Ubuntu Touch `24.04-1.x` / `24.04-2.x` (`arm64/android9plus`)
+
+### Key Fixes Applied for Halium 11 + Ubuntu Touch 24.04
+1. **Kernel 4.14.190 fixes** ([patches/kernel-halium11/0001-sm6150-halium11-ubuntu-touch-24.04.patch](patches/kernel-halium11/0001-sm6150-halium11-ubuntu-touch-24.04.patch)):
+   - `security/security.c`: fixed Samsung's `call_int_hook` bug where `security_integrity_current()` overwrote `RC = IRC` (`-EOPNOTSUPP`) with `0`, crashing `systemd-journald` in `put_cmsg()` (`SO_PASSSEC`).
+   - `include/net/scm.h`: initialized `secdata = NULL; seclen = 0;` in `scm_passec`.
+   - `fs/super.c`: fixed `mount_ns_option()` returning positive `EINVAL` without releasing the superblock when `systemd-hostnamed` mounts `procfs` with `hidepid=invisible`.
+   - `init/initramfs.c`: forced `do_skip_initramfs = 0` so Samsung's stock Android 11 bootloader (`skip_initramfs`) does not bypass the Halium initrd.
+   - Kernel config ([scripts/build-kernel-halium11-docker.sh](scripts/build-kernel-halium11-docker.sh)): enabled `CONFIG_ANDROID_BINDERFS=y`, namespaces, cgroups (`CGROUP_PIDS`, `CGROUP_BPF`), `FANOTIFY`, `OVERLAY_FS`, `SQUASHFS`, `BT_RFCOMM`, and AppArmor as default LSM.
+2. **Initramfs `init=/sbin/init` override** ([scripts/patch-initrd.sh](scripts/patch-initrd.sh)):
+   - Samsung's bootloader appends `init=/init`, which would invoke UBports' `jumpercable` script instead of `systemd`. Forcing `init=/sbin/init` boots `systemd` cleanly.
+3. **LXC Android container overrides** ([overlay/halium11/lxc-android-config.append](overlay/halium11/lxc-android-config.append)):
+   - Bind-mount `/dev/null` over `vendor/etc/init/hw/init.qcom.usb.rc` to prevent a kernel panic in `alloc_inst_mtp_ptp` caused by Android USB init conflicting with Ubuntu Touch `usb-moded`.
+   - Binary-patch stock `/vendor/bin/vndservicemanager` ([scripts/patch-vndservicemanager.py](scripts/patch-vndservicemanager.py)) at 5 ARM64 SELinux call sites (`mov w0, #0`) and bind-mount it over `vendor/bin/vndservicemanager`. This preserves the native `"VNDR"` binder parcel protocol required by `vendor.hwcomposer-2-4` / `display.qservice` on `/dev/vndbinder` while running with `selinux=0`.
+4. **Boot image load addresses** ([scripts/repack-boot.py](scripts/repack-boot.py)):
+   - Stock Android 11 system-as-root `boot.img` has `ramdisk_addr = 0x0`; `repack-boot.py` sets `ramdisk_addr = 0x02000000` (and supports `--second-addr 0x00f00000`) when attaching the Halium initrd.
+
+### Build Steps (Halium 11)
+1. **Build the patched Linux 4.14.190 kernel**:
+   ```bash
+   ./scripts/build-kernel-halium11-docker.sh
+   ```
+2. **Patch the Halium initrd (`init=/sbin/init`)**:
+   ```bash
+   ./scripts/patch-initrd.sh
+   ```
+3. **Repack `halium-boot-h11.img`** (using stock Android 11 `boot.img` as base):
+   ```bash
+   python3 ./scripts/repack-boot.py \
+     --orig build-halium11/stock-a11/boot.img \
+     --kernel build-halium11/kernel-out/arch/arm64/boot/Image.gz-dtb \
+     --ramdisk build-halium11/initrd-24.04-fixed.img \
+     --ramdisk-addr 0x02000000 \
+     --second-addr 0x00f00000 \
+     --cmdline-add "loop.max_part=7" \
+     --cmdline-add "selinux=0" \
+     --cmdline-add "apparmor=1" \
+     --cmdline-add "security=apparmor" \
+     --out build-halium11/halium-boot-h11.img
+   ```
+4. **Patch stock `/vendor/bin/vndservicemanager`**:
+   ```bash
+   python3 ./scripts/patch-vndservicemanager.py \
+     --in /path/to/stock-vendor/bin/vndservicemanager \
+     --out build-halium11/vndservicemanager.patched
+   ```
+   Copy `vndservicemanager.patched` to `/var/lib/lxc/android/overrides/vndservicemanager` inside `rootfs.img` (mode `0755`) and append [overlay/halium11/lxc-android-config.append](overlay/halium11/lxc-android-config.append) to `/var/lib/lxc/android/config`.
+5. **Flash via TWRP + ADB**:
+   - Flash `boot` (`sda21`), `dtbo` (`sda20`), and stock Android 11 `vendor` (`sda24`).
+   - Push Halium 11 `android-rootfs.img` and Ubuntu Touch 24.04 `rootfs.img` to `/data/`.
+
+---
+
+## Halium 9 (Legacy)
+
+Upstream references:
 - Original XDA thread: `[ROM][ALPHA][UBports] Ubuntu Touch for Galaxy A70` (`4397397`)
-- Original Halium 9 repositories:
-  - [ubports-a70q/android_kernel_samsung_a70q](https://github.com/ubports-a70q/android_kernel_samsung_a70q) (`lineage-16.0`)
-  - [ubports-a70q/android_device_samsung_a70q](https://github.com/ubports-a70q/android_device_samsung_a70q) (`halium-9`)
-  - [ubports-a70q/proprietary_vendor_samsung](https://github.com/ubports-a70q/proprietary_vendor_samsung) (`halium-9`)
+- [ubports-a70q/android_kernel_samsung_a70q](https://github.com/ubports-a70q/android_kernel_samsung_a70q) (`lineage-16.0`)
+- [ubports-a70q/android_device_samsung_a70q](https://github.com/ubports-a70q/android_device_samsung_a70q) (`halium-9`)
 
-## What Was Fixed for Ubuntu Touch 24.04 (systemd 255)
-1. **Initramfs `init=/sbin/init` override** ([scripts/patch-initrd.sh](scripts/patch-initrd.sh)):
-   The Samsung A70 bootloader appends `init=/init` to `/proc/cmdline`. On Ubuntu Touch 24.04, `/init` is UBports' `jumpercable` script (intended for initramfs-less devices), which conflicts with `initramfs-tools-halium`. Forcing `init=/sbin/init` in the initramfs boots `systemd` cleanly.
-2. **Samsung `security/security.c` `call_int_hook` bug** ([patches/kernel/0001-a70q-ubuntu-touch-24.04-fixes.patch](patches/kernel/0001-a70q-ubuntu-touch-24.04-fixes.patch)):
-   Samsung's `security_integrity_current()` check overwrote `RC = IRC` (`-EOPNOTSUPP`) with `0`, causing `security_secid_to_secctx()` under AppArmor to return `0` with uninitialized `secdata`/`seclen` and crash `systemd-journald` in `put_cmsg()` (`SO_PASSSEC`).
-3. **Samsung `fs/super.c` `mount_ns_option` bug** ([patches/kernel/0001-a70q-ubuntu-touch-24.04-fixes.patch](patches/kernel/0001-a70q-ubuntu-touch-24.04-fixes.patch)):
-   When `systemd-hostnamed` mounted `procfs` with `hidepid=invisible`, Samsung's `mount_ns_option()` returned `ERR_PTR(EINVAL)` (positive `0x16`) instead of `ERR_PTR(-EINVAL)`, causing a kernel NULL pointer dereference in `mount_fs()`.
-4. **Kernel config**: enabled `CONFIG_CGROUP_PIDS=y` in `a70q_halium_defconfig`.
-5. **Device overlay**: added `/etc/deviceinfo/devices/halium.yaml` (`a70q`) alongside `70-android.rules` and `android.conf`.
+Legacy Halium 9 build scripts remain available:
+- Kernel patch: [patches/kernel/0001-a70q-ubuntu-touch-24.04-fixes.patch](patches/kernel/0001-a70q-ubuntu-touch-24.04-fixes.patch)
+- Build kernel: `./scripts/build-kernel-docker.sh`
+- Build rootfs: `fakeroot ./scripts/build-rootfs.sh 24.04-2.x`
+- Flash via TWRP: `./scripts/flash-twrp.sh`
 
 ## Repository Layout
-- `patches/kernel/` — Kernel patch against `ubports-a70q/android_kernel_samsung_a70q`
-- `overlay/` — Device overlays applied into the Ubuntu Touch 24.04 rootfs
-- `scripts/` — Reproducible build, repack, and TWRP/ADB flash scripts
-
-## Quick Build & Flash Guide
-
-### Prerequisites
-- Linux host with `docker`, `fakeroot`, `e2fsprogs` (`mke2fs`), `python3`, `curl`, `adb`
-- Samsung Galaxy A70 (`SM-A705FN` / `a70q`) with unlocked bootloader and TWRP recovery
-- Halium 9 base images extracted from `ubports-a70q_alpha-1_30012022.zip` into `build-24.04/halium9-base/`:
-  - `vendor.img`
-  - `dtbo.img`
-  - `halium-boot-orig.img`
-  - `android-rootfs.img`
-
-### 1. Build the patched kernel (`Image.gz-dtb`)
-```bash
-./scripts/build-kernel-docker.sh
-```
-
-### 2. Patch the Halium initrd (`init=/sbin/init`)
-```bash
-./scripts/patch-initrd.sh
-```
-
-### 3. Repack `halium-boot-24.04-patched.img`
-```bash
-python3 ./scripts/repack-boot.py \
-  --orig build-24.04/halium9-base/halium-boot-orig.img \
-  --kernel build-24.04/kernel-out/arch/arm64/boot/Image.gz-dtb \
-  --ramdisk build-24.04/initrd-24.04-fixed.img \
-  --out build-24.04/halium-boot-24.04-patched.img
-```
-
-### 4. Build the Ubuntu Touch 24.04 rootfs image
-```bash
-fakeroot ./scripts/build-rootfs.sh 24.04-2.x
-```
-
-### 5. Flash via TWRP + ADB
-Boot the phone into TWRP, connect via USB, and run:
-```bash
-./scripts/flash-twrp.sh
-```
+- `patches/kernel-halium11/` — Linux 4.14.190 patch against `LineageOS/android_kernel_samsung_sm6150`
+- `patches/kernel/` — Legacy Halium 9 kernel patch
+- `overlay/` — Device overlays (`halium.yaml`, `70-android.rules`, `android.conf`, `halium11/lxc-android-config.append`)
+- `scripts/` — Reproducible Docker kernel builds, initrd/vndservicemanager patchers, boot repacker, rootfs builder, and TWRP flash scripts

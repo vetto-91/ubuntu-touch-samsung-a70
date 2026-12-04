@@ -1,0 +1,77 @@
+diff --git a/fs/super.c b/fs/super.c
+index 14259275e..4d436eeea 100755
+--- a/fs/super.c
++++ b/fs/super.c
+@@ -1072,8 +1072,15 @@ struct dentry *mount_ns_option(struct file_system_type *fs_type,
+ 	if (IS_ERR(sb))
+ 		return ERR_CAST(sb);
+ 
+-	if (!parse_options(data, get_pid_ns(sb->s_fs_info)))
+-		return ERR_PTR(-EINVAL);
++	{
++		struct pid_namespace *pid_ns = get_pid_ns(sb->s_fs_info);
++		int ok = parse_options(data, pid_ns);
++		put_pid_ns(pid_ns);
++		if (!ok) {
++			deactivate_locked_super(sb);
++			return ERR_PTR(-EINVAL);
++		}
++	}
+ 
+ 	if (!sb->s_root) {
+ 		int err;
+diff --git a/include/net/scm.h b/include/net/scm.h
+index 903771c8d..03eb7a66b 100755
+--- a/include/net/scm.h
++++ b/include/net/scm.h
+@@ -91,14 +91,14 @@ static __inline__ int scm_send(struct socket *sock, struct msghdr *msg,
+ #ifdef CONFIG_SECURITY_NETWORK
+ static inline void scm_passec(struct socket *sock, struct msghdr *msg, struct scm_cookie *scm)
+ {
+-	char *secdata;
+-	u32 seclen;
++	char *secdata = NULL;
++	u32 seclen = 0;
+ 	int err;
+ 
+ 	if (test_bit(SOCK_PASSSEC, &sock->flags)) {
+ 		err = security_secid_to_secctx(scm->secid, &secdata, &seclen);
+ 
+-		if (!err) {
++		if (!err && secdata && seclen) {
+ 			put_cmsg(msg, SOL_SOCKET, SCM_SECURITY, seclen, secdata);
+ 			security_release_secctx(secdata, seclen);
+ 		}
+diff --git a/init/initramfs.c b/init/initramfs.c
+index 623746e08..4eb7b83df 100755
+--- a/init/initramfs.c
++++ b/init/initramfs.c
+@@ -614,7 +614,8 @@ static int __init skip_initramfs_param(char *str)
+ {
+ 	if (*str)
+ 		return 0;
+-	do_skip_initramfs = 1;
++	/* Always boot into Halium initramfs */
++	do_skip_initramfs = 0;
+ 	return 1;
+ }
+ __setup("skip_initramfs", skip_initramfs_param);
+diff --git a/security/security.c b/security/security.c
+index 709ae3126..a8d46d45a 100755
+--- a/security/security.c
++++ b/security/security.c
+@@ -219,10 +219,12 @@ EXPORT_SYMBOL(unregister_lsm_notifier);
+ 	int RC = IRC;						\
+ 	do {							\
+ 		struct security_hook_list *P;			\
++		int __integrity_rc = security_integrity_current(); \
+ 								\
+-		RC = security_integrity_current();		\
+-		if (RC != 0)					\
++		if (__integrity_rc != 0) {			\
++			RC = __integrity_rc;			\
+ 			break;					\
++		}						\
+ 		list_for_each_entry(P, &security_hook_heads.FUNC, list) { \
+ 			RC = P->hook.FUNC(__VA_ARGS__);		\
+ 			if (RC != 0)				\
