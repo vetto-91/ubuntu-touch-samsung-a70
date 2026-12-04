@@ -1,0 +1,21 @@
+# Never commit device backups, personal data, crash logs, or large build artifacts
+backups/
+build-24.04/
+build-tools/
+original-xda/
+repos/
+
+# Images, archives, logs, keys
+*.img
+*.zip
+*.tar.gz
+*.tar.xz
+*.zst
+*.log
+*.bak
+*.pem
+*.key
+*.pub
+.DS_Store
+__pycache__/
+*.pyc

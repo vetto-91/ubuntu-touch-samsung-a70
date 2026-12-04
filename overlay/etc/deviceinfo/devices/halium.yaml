@@ -1,0 +1,12 @@
+a70q:
+  PrettyName: Samsung Galaxy A70
+  DeviceType: phone
+  GridUnit: 21
+  SupportedOrientations:
+    - Portrait
+    - Landscape
+    - InvertedLandscape
+  MirAndroidPlatformServerPartialUpdates:
+    - true
+  XwaylandShm:
+    - true
