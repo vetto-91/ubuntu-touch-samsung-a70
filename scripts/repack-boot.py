@@ -62,6 +62,11 @@ def repack(
         s_addr = second_addr_override
 
     full_cmdline = (cmdline + " " + extra_cmdline).strip()
+    if "console=null" in full_cmdline.split() and "console=tty0" not in full_cmdline.split():
+        full_cmdline = " ".join(
+            "console=tty0" if tok == "console=null" else tok
+            for tok in full_cmdline.split()
+        )
     for arg in extra_cmdline_args or []:
         if arg not in full_cmdline.split():
             full_cmdline += " " + arg

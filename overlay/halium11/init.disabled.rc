@@ -1,0 +1,22 @@
+# Patched Halium 11 /system/etc/init/init.disabled.rc for Samsung Galaxy A70 (a70q).
+# Keeps vendor.audio-hal (/vendor/bin/hw/android.hardware.audio.service, 32-bit) enabled
+# so 64-bit PulseAudio can talk to audio.primary.sm6150.so via audio.hidl_compat.default.so.
+
+service lmkd lmkd_HYBRIS_DISABLED
+    disabled
+    oneshot
+    override
+
+service vendor.audio-hal-2-0 android.hardware.audio@2.0-service_HYBRIS_DISABLED
+    disabled
+    oneshot
+    override
+
+service vendor.usb-hal-1-1 android.hardware.usb@1.1-service_HYBRIS_DISABLED
+    disabled
+    oneshot
+    override
+
+service console /system/bin/sh_HYBRIS_DISABLED
+    disabled
+    override

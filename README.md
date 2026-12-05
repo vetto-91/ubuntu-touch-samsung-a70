@@ -4,7 +4,8 @@ Unofficial **Ubuntu Touch 24.04 (Noble)** port for the **Samsung Galaxy A70 (`SM
 
 This repository contains:
 - **Halium 11 port (Recommended, WIP)**: Linux **4.14.190** (`LineageOS/android_kernel_samsung_sm6150`, `lineage-21`) + Samsung stock Android 11 vendor (`A705FNXXU5DXD2`) + UBports Halium 11 GSI + Ubuntu Touch 24.04.
-  - **Current status**: Boots into Lomiri UI with working touchscreen (no touch-freeze bug). Full hardware verification (Wi-Fi, Bluetooth, Audio, Camera, RIL, Sensors) and USB `adbd` reconnect fix are next.
+  - **Working**: Kernel `4.14.190`, Lomiri UI + Display + Touchscreen (no touch-freeze bug), Wi-Fi (`wlan0`/`swlan0`), Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`), Sensors / Screen rotation, Battery & Charging, Modem `rmt_storage`/`ofono`.
+  - **In progress**: Audio (`vendor.audio-hal` 32-bit + `audio.hidl_compat.default.so` bridge), Camera (`vendor.samsung.hardware.camera.provider@4.0`).
 - **Halium 9 port (Legacy)**: Based on the original Halium 9 port by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
 
 ---
@@ -23,14 +24,14 @@ This repository contains:
    - `include/net/scm.h`: initialized `secdata = NULL; seclen = 0;` in `scm_passec`.
    - `fs/super.c`: fixed `mount_ns_option()` returning positive `EINVAL` without releasing the superblock when `systemd-hostnamed` mounts `procfs` with `hidepid=invisible`.
    - `init/initramfs.c`: forced `do_skip_initramfs = 0` so Samsung's stock Android 11 bootloader (`skip_initramfs`) does not bypass the Halium initrd.
-   - Kernel config ([scripts/build-kernel-halium11-docker.sh](scripts/build-kernel-halium11-docker.sh)): enabled `CONFIG_ANDROID_BINDERFS=y`, namespaces, cgroups (`CGROUP_PIDS`, `CGROUP_BPF`), `FANOTIFY`, `OVERLAY_FS`, `SQUASHFS`, `BT_RFCOMM`, and AppArmor as default LSM.
+   - Kernel config ([scripts/build-kernel-halium11-docker.sh](scripts/build-kernel-halium11-docker.sh)): enabled `CONFIG_ANDROID_BINDERFS=y`, `CONFIG_BT_HCIVHCI=y` (required by `bluebinder` for `/dev/vhci`), `CONFIG_BT_RFCOMM=y`, `CONFIG_USB_CONFIGFS_RNDIS=y`, `CONFIG_USB_CONFIGFS_ECM=y`, `CONFIG_POSIX_MQUEUE=y`, `CONFIG_CRYPTO_USER_API_HASH=y`, namespaces, cgroups (`CGROUP_PIDS`, `CGROUP_BPF`), `FANOTIFY`, `OVERLAY_FS`, `SQUASHFS`, and AppArmor as default LSM.
 2. **Initramfs `init=/sbin/init` override** ([scripts/patch-initrd.sh](scripts/patch-initrd.sh)):
    - Samsung's bootloader appends `init=/init`, which would invoke UBports' `jumpercable` script instead of `systemd`. Forcing `init=/sbin/init` boots `systemd` cleanly.
 3. **LXC Android container overrides** ([overlay/halium11/lxc-android-config.append](overlay/halium11/lxc-android-config.append)):
    - Bind-mount `/dev/null` over `vendor/etc/init/hw/init.qcom.usb.rc` to prevent a kernel panic in `alloc_inst_mtp_ptp` caused by Android USB init conflicting with Ubuntu Touch `usb-moded`.
    - Binary-patch stock `/vendor/bin/vndservicemanager` ([scripts/patch-vndservicemanager.py](scripts/patch-vndservicemanager.py)) at 5 ARM64 SELinux call sites (`mov w0, #0`) and bind-mount it over `vendor/bin/vndservicemanager`. This preserves the native `"VNDR"` binder parcel protocol required by `vendor.hwcomposer-2-4` / `display.qservice` on `/dev/vndbinder` while running with `selinux=0`.
-4. **Boot image load addresses** ([scripts/repack-boot.py](scripts/repack-boot.py)):
-   - Stock Android 11 system-as-root `boot.img` has `ramdisk_addr = 0x0`; `repack-boot.py` sets `ramdisk_addr = 0x02000000` (and supports `--second-addr 0x00f00000`) when attaching the Halium initrd.
+4. **Boot image load addresses & console** ([scripts/repack-boot.py](scripts/repack-boot.py)):
+   - Stock Android 11 system-as-root `boot.img` has `ramdisk_addr = 0x0` and `console=null`; `repack-boot.py` sets `ramdisk_addr = 0x02000000` (and supports `--second-addr 0x00f00000`) and replaces `console=null` with `console=tty0` so `run-init` does not fail with `opening console: No such device`.
 
 ### Build Steps (Halium 11)
 1. **Build the patched Linux 4.14.190 kernel**:
