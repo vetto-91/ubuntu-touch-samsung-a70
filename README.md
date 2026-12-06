@@ -6,7 +6,7 @@ This repository contains:
 - **Halium 11 port (Recommended)**: Linux **4.14.190** (`LineageOS/android_kernel_samsung_sm6150`, `lineage-21`) + Samsung stock Android 11 vendor (`A705FNXXU5DXD2`) + UBports Halium 11 GSI + Ubuntu Touch 24.04.
   - **Working**:
     - Kernel `4.14.190` + UBports AppArmor 4.14 backport (`af_unix`, `net`, `SO_PEERSEC`)
-    - Lomiri UI + Display + Touchscreen (no touch-freeze bug)
+    - Lomiri UI + Display + Touchscreen (no touch-freeze bug; top bar shifted below the Infinity-U teardrop notch & rounded corners in portrait mode via `overlay/usr/share/lomiri/`)
     - Wi-Fi (`wlan0`/`swlan0`)
     - Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`)
     - Full Audio (speaker, volume keys, ringtones, Music app, video playback via 32-bit `vendor.audio-hal` + `audio.hidl_compat.default.so` + `use_legacy_stream_set_parameters=true`)
