@@ -15,6 +15,7 @@ This repository contains:
     - GPS / GNSS (`android.hardware.gnss@2.1-service-qti` in standalone offline mode via `scripts/patch-gps-conf.sh` + LXC `gps.conf` override)
     - Screen Brightness & Auto-Brightness (`repowerd` drop-in bind-mounting `panel0-backlight` over unused PM6150L WLED `backlight` + `overlay/usr/share/repowerd/device-configs/config-a70q.xml`)
     - Torch / Flashlight (`led:torch_0` + `led:switch_0` via `halium.yaml`, udev, and `tmpfiles.d`)
+    - USB / Developer Mode (`usb-moded` configured with Samsung `0x04e8:0x6860` VID/PID, `pc_port`/`extcon3` cable detection, and `-f` fallback via `overlay/etc/default/usb-moded.d/` & `overlay/etc/usb-moded/`)
     - Vibration, Sensors / Screen rotation, Battery & Charging
   - **Known limitations**:
     - Under-display optical fingerprint sensor (`ISecBiometricsFingerprint@2.1`) is proprietary and not supported by Lomiri/`biometryd`.
