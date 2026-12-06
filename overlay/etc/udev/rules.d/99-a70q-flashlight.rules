@@ -1,0 +1,2 @@
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="led:torch_0", RUN+="/bin/chmod 0666 /sys/class/leds/led:torch_0/brightness"
+ACTION=="add|change", SUBSYSTEM=="leds", KERNEL=="led:switch_0", RUN+="/bin/chmod 0666 /sys/class/leds/led:switch_0/brightness"

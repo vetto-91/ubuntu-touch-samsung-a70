@@ -9,3 +9,5 @@ a70q:
   XwaylandShm:
     - true
   OfonoPlugin: binder
+  FlashlightSysfsPath: /sys/class/leds/led:torch_0/brightness
+  FlashlightSwitchPath: /sys/class/leds/led:switch_0/brightness

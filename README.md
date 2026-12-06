@@ -13,6 +13,8 @@ This repository contains:
     - Front & Rear Cameras (photos, video recording with audio, and playback)
     - Cellular / SIM / RIL (`android.hardware.radio@1.4` via `OfonoPlugin: binder` + `overlay/halium11/binder.conf`, auto-APN provisioning, 4G LTE mobile data)
     - GPS / GNSS (`android.hardware.gnss@2.1-service-qti` in standalone offline mode via `scripts/patch-gps-conf.sh` + LXC `gps.conf` override)
+    - Screen Brightness (`repowerd` drop-in bind-mounting `panel0-backlight` over unused PM6150L WLED `backlight`)
+    - Torch / Flashlight (`led:torch_0` + `led:switch_0` via `halium.yaml`, udev, and `tmpfiles.d`)
     - Vibration, Sensors / Screen rotation, Battery & Charging
   - **Known limitations**:
     - Under-display optical fingerprint sensor (`ISecBiometricsFingerprint@2.1`) is proprietary and not supported by Lomiri/`biometryd`.
