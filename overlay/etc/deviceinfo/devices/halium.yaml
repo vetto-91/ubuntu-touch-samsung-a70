@@ -8,3 +8,4 @@ a70q:
     - InvertedLandscape
   XwaylandShm:
     - true
+  OfonoPlugin: binder

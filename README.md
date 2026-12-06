@@ -11,7 +11,8 @@ This repository contains:
     - Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`)
     - Full Audio (speaker, volume keys, ringtones, Music app, video playback via 32-bit `vendor.audio-hal` + `audio.hidl_compat.default.so` + `use_legacy_stream_set_parameters=true`)
     - Front & Rear Cameras (photos, video recording with audio, and playback)
-    - Vibration, Sensors / Screen rotation, Battery & Charging, Modem `rmt_storage`/`ofono`
+    - Cellular / SIM / RIL (`android.hardware.radio@1.4` via `OfonoPlugin: binder` + `overlay/halium11/binder.conf`, auto-APN provisioning, 4G LTE)
+    - Vibration, Sensors / Screen rotation, Battery & Charging
   - **Known limitations**:
     - Under-display optical fingerprint sensor (`ISecBiometricsFingerprint@2.1`) is proprietary and not supported by Lomiri/`biometryd`.
 - **Halium 9 port (Legacy)**: Based on the original Halium 9 port by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
