@@ -3,9 +3,17 @@
 Unofficial **Ubuntu Touch 24.04 (Noble)** port for the **Samsung Galaxy A70 (`SM-A705FN`, codename `a70q`, Snapdragon 675 / `sm6150`)**.
 
 This repository contains:
-- **Halium 11 port (Recommended, WIP)**: Linux **4.14.190** (`LineageOS/android_kernel_samsung_sm6150`, `lineage-21`) + Samsung stock Android 11 vendor (`A705FNXXU5DXD2`) + UBports Halium 11 GSI + Ubuntu Touch 24.04.
-  - **Working**: Kernel `4.14.190` + UBports AppArmor 4.14 backport, Lomiri UI + Display + Touchscreen (no touch-freeze bug), Wi-Fi (`wlan0`/`swlan0`), Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`), Full Audio (speaker, volume keys, ringtones, Music app via 32-bit `vendor.audio-hal` + `audio.hidl_compat.default.so` + `use_legacy_stream_set_parameters=true`), Vibration, Sensors / Screen rotation, Battery & Charging, Modem `rmt_storage`/`ofono`.
-  - **In progress**: Camera preview (`sec-camera-provider-4-0` enumerates 3 cameras and app opens without crashing, viewfinder currently black).
+- **Halium 11 port (Recommended)**: Linux **4.14.190** (`LineageOS/android_kernel_samsung_sm6150`, `lineage-21`) + Samsung stock Android 11 vendor (`A705FNXXU5DXD2`) + UBports Halium 11 GSI + Ubuntu Touch 24.04.
+  - **Working**:
+    - Kernel `4.14.190` + UBports AppArmor 4.14 backport (`af_unix`, `net`, `SO_PEERSEC`)
+    - Lomiri UI + Display + Touchscreen (no touch-freeze bug)
+    - Wi-Fi (`wlan0`/`swlan0`)
+    - Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`)
+    - Full Audio (speaker, volume keys, ringtones, Music app, video playback via 32-bit `vendor.audio-hal` + `audio.hidl_compat.default.so` + `use_legacy_stream_set_parameters=true`)
+    - Front & Rear Cameras (photos, video recording with audio, and playback)
+    - Vibration, Sensors / Screen rotation, Battery & Charging, Modem `rmt_storage`/`ofono`
+  - **Known limitations**:
+    - Under-display optical fingerprint sensor (`ISecBiometricsFingerprint@2.1`) is proprietary and not supported by Lomiri/`biometryd`.
 - **Halium 9 port (Legacy)**: Based on the original Halium 9 port by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
 
 ---
