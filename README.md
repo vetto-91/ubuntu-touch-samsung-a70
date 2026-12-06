@@ -4,8 +4,8 @@ Unofficial **Ubuntu Touch 24.04 (Noble)** port for the **Samsung Galaxy A70 (`SM
 
 This repository contains:
 - **Halium 11 port (Recommended, WIP)**: Linux **4.14.190** (`LineageOS/android_kernel_samsung_sm6150`, `lineage-21`) + Samsung stock Android 11 vendor (`A705FNXXU5DXD2`) + UBports Halium 11 GSI + Ubuntu Touch 24.04.
-  - **Working**: Kernel `4.14.190`, Lomiri UI + Display + Touchscreen (no touch-freeze bug), Wi-Fi (`wlan0`/`swlan0`), Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`), Sensors / Screen rotation, Battery & Charging, Modem `rmt_storage`/`ofono`.
-  - **In progress**: Audio (`vendor.audio-hal` 32-bit + `audio.hidl_compat.default.so` bridge), Camera (`vendor.samsung.hardware.camera.provider@4.0`).
+  - **Working**: Kernel `4.14.190` + UBports AppArmor 4.14 backport, Lomiri UI + Display + Touchscreen (no touch-freeze bug), Wi-Fi (`wlan0`/`swlan0`), Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`), Full Audio (speaker, volume keys, ringtones, Music app via 32-bit `vendor.audio-hal` + `audio.hidl_compat.default.so` + `use_legacy_stream_set_parameters=true`), Vibration, Sensors / Screen rotation, Battery & Charging, Modem `rmt_storage`/`ofono`.
+  - **In progress**: Camera preview (`sec-camera-provider-4-0` enumerates 3 cameras and app opens without crashing, viewfinder currently black).
 - **Halium 9 port (Legacy)**: Based on the original Halium 9 port by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
 
 ---
@@ -24,7 +24,11 @@ This repository contains:
    - `include/net/scm.h`: initialized `secdata = NULL; seclen = 0;` in `scm_passec`.
    - `fs/super.c`: fixed `mount_ns_option()` returning positive `EINVAL` without releasing the superblock when `systemd-hostnamed` mounts `procfs` with `hidepid=invisible`.
    - `init/initramfs.c`: forced `do_skip_initramfs = 0` so Samsung's stock Android 11 bootloader (`skip_initramfs`) does not bypass the Halium initrd.
+   - **UBports AppArmor 4.14 backport** ([patches/kernel-halium11/0002-sm6150-apparmor-4.14-backport.patch](patches/kernel-halium11/0002-sm6150-apparmor-4.14-backport.patch)): adds `af_unix.c`, `net.c`, and `apparmor_socket_getpeersec_stream` (`SO_PEERSEC`), required by D-Bus `GetConnectionAppArmorSecurityContext` for `media-hub` (ringtones, music, video) and `camera-app`.
    - Kernel config ([scripts/build-kernel-halium11-docker.sh](scripts/build-kernel-halium11-docker.sh)): enabled `CONFIG_ANDROID_BINDERFS=y`, `CONFIG_BT_HCIVHCI=y` (required by `bluebinder` for `/dev/vhci`), `CONFIG_BT_RFCOMM=y`, `CONFIG_USB_CONFIGFS_RNDIS=y`, `CONFIG_USB_CONFIGFS_ECM=y`, `CONFIG_POSIX_MQUEUE=y`, `CONFIG_CRYPTO_USER_API_HASH=y`, namespaces, cgroups (`CGROUP_PIDS`, `CGROUP_BPF`), `FANOTIFY`, `OVERLAY_FS`, `SQUASHFS`, and AppArmor as default LSM.
+5. **Audio (32-bit Samsung Audio HAL bridge)**:
+   - Samsung stock Android 11 ships `audio.primary.sm6150.so` as **32-bit only** (`/vendor/lib/hw/`), while `/vendor/lib64/hw/audio.primary.default.so` is a stub.
+   - Re-enable `vendor.audio-hal` via [overlay/halium11/init.disabled.rc](overlay/halium11/init.disabled.rc), bind-mount `/android/system/lib64/hw/audio.hidl_compat.default.so` over `/vendor/lib64/hw/audio.primary.default.so` via [overlay/halium11/a70-audio-hidl-compat.service](overlay/halium11/a70-audio-hidl-compat.service), and pass `use_legacy_stream_set_parameters=true` to `module-droid-discover` in `/etc/pulse/touch.pa`.
 2. **Initramfs `init=/sbin/init` override** ([scripts/patch-initrd.sh](scripts/patch-initrd.sh)):
    - Samsung's bootloader appends `init=/init`, which would invoke UBports' `jumpercable` script instead of `systemd`. Forcing `init=/sbin/init` boots `systemd` cleanly.
 3. **LXC Android container overrides** ([overlay/halium11/lxc-android-config.append](overlay/halium11/lxc-android-config.append)):

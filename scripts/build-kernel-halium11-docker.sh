@@ -10,7 +10,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KERNEL_DIR="$REPO_ROOT/build-halium11/kernel-sm6150"
-PATCH_FILE="$REPO_ROOT/patches/kernel-halium11/0001-sm6150-halium11-ubuntu-touch-24.04.patch"
+PATCH_DIR="$REPO_ROOT/patches/kernel-halium11"
 
 mkdir -p "$REPO_ROOT/build-halium11"
 
@@ -19,12 +19,14 @@ if [ ! -d "$KERNEL_DIR" ]; then
   git clone --depth 1 -b lineage-21 https://github.com/LineageOS/android_kernel_samsung_sm6150.git "$KERNEL_DIR"
 fi
 
-if git -C "$KERNEL_DIR" apply --check "$PATCH_FILE" 2>/dev/null; then
-  echo ">>> Applying Halium 11 + Ubuntu Touch 24.04 kernel fixes..."
-  git -C "$KERNEL_DIR" apply "$PATCH_FILE"
-else
-  echo ">>> Kernel patch already applied (or workspace modified), continuing..."
-fi
+for PATCH_FILE in "$PATCH_DIR"/*.patch; do
+  if git -C "$KERNEL_DIR" apply --check "$PATCH_FILE" 2>/dev/null; then
+    echo ">>> Applying $(basename "$PATCH_FILE")..."
+    git -C "$KERNEL_DIR" apply "$PATCH_FILE"
+  else
+    echo ">>> $(basename "$PATCH_FILE") already applied (or workspace modified), continuing..."
+  fi
+done
 
 docker run --rm \
   -v "$REPO_ROOT:/work" \
