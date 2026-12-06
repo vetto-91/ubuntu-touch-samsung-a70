@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- repowerd auto-brightness configuration for Samsung Galaxy A70 (a70q / SM-A705FN) -->
+<resources>
+    <bool name="config_automatic_brightness_available">true</bool>
+
+    <integer name="config_criticalBatteryWarningLevel">4</integer>
+    <integer name="config_shutdownBatteryTemperature">600</integer>
+
+    <integer name="config_screenBrightnessSettingMinimum">8</integer>
+    <integer name="config_screenBrightnessSettingMaximum">255</integer>
+    <integer name="config_screenBrightnessSettingDefault">102</integer>
+    <integer name="config_screenBrightnessDim">8</integer>
+
+    <integer-array name="config_autoBrightnessLevels">
+        <item>5</item>
+        <item>15</item>
+        <item>50</item>
+        <item>100</item>
+        <item>200</item>
+        <item>400</item>
+        <item>1000</item>
+        <item>2000</item>
+        <item>3000</item>
+        <item>5000</item>
+        <item>10000</item>
+        <item>30000</item>
+    </integer-array>
+
+    <integer-array name="config_autoBrightnessLcdBacklightValues">
+        <item>12</item>   <!-- 0-5 lux -->
+        <item>22</item>   <!-- 5-15 lux -->
+        <item>35</item>   <!-- 15-50 lux -->
+        <item>50</item>   <!-- 50-100 lux -->
+        <item>68</item>   <!-- 100-200 lux -->
+        <item>88</item>   <!-- 200-400 lux -->
+        <item>115</item>  <!-- 400-1000 lux -->
+        <item>145</item>  <!-- 1000-2000 lux -->
+        <item>175</item>  <!-- 2000-3000 lux -->
+        <item>205</item>  <!-- 3000-5000 lux -->
+        <item>235</item>  <!-- 5000-10000 lux -->
+        <item>255</item>  <!-- 10000-30000 lux -->
+        <item>255</item>  <!-- 30000+ lux -->
+    </integer-array>
+</resources>
