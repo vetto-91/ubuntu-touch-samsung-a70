@@ -146,12 +146,14 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
-            gh release upload "${TAG_NAME}" release-assets/* --clobber
+          if gh release view "${TAG_NAME}" -R "${GH_REPO}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" release-assets/* -R "${GH_REPO}" --clobber
           else
             gh release create "${TAG_NAME}" release-assets/* \
+              -R "${GH_REPO}" \
               --title "Heimdall CLI Tools (${TAG_NAME})" \
               --notes "Prebuilt **Grimler/Heimdall** CLI binaries (MIT license) for flashing TWRP on Samsung Galaxy A70 (SM-A705FN / a70q) from Linux, Windows, and macOS."
           fi
@@ -169,6 +171,7 @@ jobs:
       - name: Upload macOS asset to Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          gh release upload "${TAG_NAME}" release-assets/* --clobber
+          gh release upload "${TAG_NAME}" release-assets/* -R "${GH_REPO}" --clobber
