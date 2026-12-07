@@ -15,6 +15,7 @@ H11_BUILD="$REPO_ROOT/build-halium11"
 BACKUPS_DIR="$REPO_ROOT/backups"
 RELEASE="24.04-1.x"
 ROOTFS_IMG="$REPO_ROOT/build-${RELEASE}/rootfs.img"
+HALIUM11_GSI_URL="https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job/halium-11.0/lastSuccessfulBuild/artifact/halium_halium_arm64.tar.xz"
 
 BOOT_DEV="/dev/block/bootdevice/by-name/boot"
 DTBO_DEV="/dev/block/bootdevice/by-name/dtbo"
@@ -65,6 +66,8 @@ EOF
 require_tool() {
   if ! command -v "$1" >/dev/null 2>&1; then
     echo "ERROR: Required tool '$1' is not installed." >&2
+    echo "       On Ubuntu/Debian, install dependencies with:" >&2
+    echo "         sudo apt update && sudo apt install -y adb curl python3 fakeroot e2fsprogs cpio xz-utils docker.io" >&2
     exit 1
   fi
 }
@@ -173,31 +176,90 @@ prepare_vendor_overrides_from_phone() {
   fi
 }
 
+ensure_android_rootfs() {
+  local existing
+  if existing="$(find_android_rootfs)"; then
+    echo "$existing"
+    return 0
+  fi
+
+  mkdir -p "$H11_BUILD"
+  local gsi_tar="$H11_BUILD/halium11_arm64.tar.xz"
+  local out_img="$H11_BUILD/android-rootfs.img"
+
+  if [ ! -f "$gsi_tar" ]; then
+    echo ">>> Downloading UBports Halium 11 arm64 GSI..." >&2
+    curl -fSL -o "$gsi_tar" "$HALIUM11_GSI_URL"
+  fi
+
+  echo ">>> Extracting android-rootfs.img from Halium 11 GSI..." >&2
+  tar -xJf "$gsi_tar" -O system/var/lib/lxc/android/android-rootfs.img > "$out_img"
+  echo "$out_img"
+}
+
+ensure_boot_img() {
+  local existing
+  if existing="$(find_boot_img)"; then
+    echo "$existing"
+    return 0
+  fi
+
+  require_tool docker
+  mkdir -p "$H11_BUILD"
+
+  local kernel_img="$H11_BUILD/kernel-out/arch/arm64/boot/Image.gz-dtb"
+  if [ ! -f "$kernel_img" ]; then
+    echo ">>> Building patched Linux 4.14.190 kernel in Docker (this may take 10-20 minutes)..." >&2
+    "$REPO_ROOT/scripts/build-kernel-halium11-docker.sh" >&2
+  fi
+
+  local fixed_initrd="$H11_BUILD/initrd-24.04-fixed.img"
+  if [ ! -f "$fixed_initrd" ]; then
+    echo ">>> Downloading and patching Halium initrd..." >&2
+    "$REPO_ROOT/scripts/patch-initrd.sh" "$H11_BUILD" >&2
+  fi
+
+  local orig_boot="$BACKUPS_DIR/boot.img"
+  if [ ! -f "$orig_boot" ]; then
+    echo "ERROR: Stock boot.img backup not found at $orig_boot." >&2
+    exit 1
+  fi
+
+  local out_boot="$H11_BUILD/halium-boot-h11.img"
+  echo ">>> Repacking Halium 11 boot image on top of stock boot.img..." >&2
+  python3 "$REPO_ROOT/scripts/repack-boot.py" \
+    --orig "$orig_boot" \
+    --kernel "$kernel_img" \
+    --ramdisk "$fixed_initrd" \
+    --ramdisk-addr 0x02000000 \
+    --second-addr 0x00f00000 \
+    --cmdline-add "loop.max_part=7" \
+    --cmdline-add "selinux=0" \
+    --cmdline-add "apparmor=1" \
+    --cmdline-add "security=apparmor" \
+    --out "$out_boot" >&2
+  echo "$out_boot"
+}
+
 do_install() {
   require_tool adb
+  require_tool curl
   require_tool python3
   require_tool fakeroot
+  require_tool tar
 
   echo "=== Ubuntu Touch ${RELEASE} (Halium 11) — Full Install / Reinstall ==="
   wait_for_twrp
+  backup_partitions
 
-  local boot_img android_img
-  if ! boot_img="$(find_boot_img)"; then
-    echo "ERROR: Halium 11 boot image not found in $H11_BUILD/." >&2
-    echo "       Build it first using ./scripts/build-kernel-halium11-docker.sh + ./scripts/repack-boot.py (see README.md)." >&2
-    exit 1
-  fi
-
-  if ! android_img="$(find_android_rootfs)"; then
-    echo "ERROR: Halium 11 android-rootfs.img not found in $H11_BUILD/." >&2
-    echo "       Extract UBports Halium 11 arm64 GSI (android-rootfs.img) into $H11_BUILD/android-rootfs.img." >&2
-    exit 1
-  fi
+  local android_img boot_img
+  android_img="$(ensure_android_rootfs)"
+  boot_img="$(ensure_boot_img)"
 
   prepare_vendor_overrides_from_phone
 
   if [ ! -f "$ROOTFS_IMG" ]; then
-    echo ">>> Building Ubuntu Touch ${RELEASE} rootfs.img with all A70 Halium 11 overlays..."
+    echo ">>> Downloading & building Ubuntu Touch ${RELEASE} rootfs.img with all A70 Halium 11 overlays..."
     fakeroot "$REPO_ROOT/scripts/build-rootfs-halium11.sh" "$RELEASE"
   fi
 
@@ -213,8 +275,6 @@ do_install() {
     echo "Aborted."
     exit 1
   fi
-
-  backup_partitions
 
   echo ">>> Flashing Halium 11 boot image..."
   adb push "$boot_img" /tmp/halium-boot.img
