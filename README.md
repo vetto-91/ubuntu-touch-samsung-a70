@@ -96,10 +96,17 @@ This repository contains:
    fakeroot ./scripts/build-rootfs-halium11.sh 24.04-1.x
    ```
 6. **Install / Reinstall / Safe Wipe via TWRP + ADB** (all-in-one interactive script):
-   ```bash
-   ./scripts/install-a70-halium11.sh
-   ```
-   - Supports `--install` (auto-detects Android/TWRP, shows bootloader unlock / Developer Mode / TWRP instructions if not detected, backs up `boot`/`dtbo`, pulls & patches `vndservicemanager` and `gps.conf` from `/vendor`, builds `24.04-1.x` `rootfs.img`, flashes `boot`, and pushes `android-rootfs.img` + `rootfs.img`), `--wipe` (safe factory reset keeping `rootfs.img`), and `--guide`.
+
+   | Host OS | Script | Requirements | Status |
+   | --- | --- | --- | --- |
+   | **Linux (`x86_64`)** | `./scripts/install-a70-halium11.sh` | `adb`, `curl`, `python3`, `fakeroot`, `e2fsprogs`, `docker` | **Tested end-to-end** ✅ |
+   | **macOS** | `./scripts/install-a70-halium11.sh` | Docker Desktop + Homebrew `android-platform-tools` (`adb`) | **Experimental / Untested** ⚠️ |
+   | **Windows (`x86_64`)** | `.\scripts\install-a70-halium11.ps1` | Docker Desktop + Android Platform Tools (`adb.exe`) + Samsung USB Drivers | **Experimental / Untested** ⚠️ |
+
+   > [!NOTE]
+   > The **macOS** and **Windows PowerShell** paths delegate `rootfs.img` / `initrd` / kernel builds to Docker (`scripts/build-rootfs-halium11-docker.sh`), and have **not** been tested on real macOS or Windows machines — use at your own risk (on Windows, WSL2 + the Linux script is an alternative).
+
+   - Supports `--install` / `-Install` (auto-detects Android/TWRP, shows bootloader unlock / Developer Mode / TWRP instructions if not detected, backs up `boot`/`dtbo`, pulls & patches `vndservicemanager` and `gps.conf` from `/vendor`, downloads Halium 11 GSI, compiles the patched kernel, builds `24.04-1.x` `rootfs.img`, flashes `boot`, and pushes `android-rootfs.img` + `rootfs.img`), `--wipe` / `-Wipe` (safe factory reset keeping `rootfs.img`), `--get-heimdall` / `-GetHeimdall` (downloads prebuilt Grimler/Heimdall from GitHub Releases `heimdall-v1`), and `--guide` / `-Guide`.
 
 ---
 

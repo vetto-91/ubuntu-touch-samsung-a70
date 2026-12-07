@@ -218,7 +218,13 @@ ensure_boot_img() {
   local fixed_initrd="$H11_BUILD/initrd-24.04-fixed.img"
   if [ ! -f "$fixed_initrd" ]; then
     echo ">>> Downloading and patching Halium initrd..." >&2
-    "$REPO_ROOT/scripts/patch-initrd.sh" "$H11_BUILD" >&2
+    if [ "$(uname -s)" = "Linux" ] && command -v fakeroot >/dev/null 2>&1 && command -v cpio >/dev/null 2>&1; then
+      "$REPO_ROOT/scripts/patch-initrd.sh" "$H11_BUILD" >&2
+    else
+      require_tool docker
+      docker run --rm -v "$REPO_ROOT:/work" -w /work ubuntu:24.04 bash -euo pipefail -c \
+        "apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates cpio curl fakeroot gzip python3 && /work/scripts/patch-initrd.sh /work/build-halium11" >&2
+    fi
   fi
 
   local orig_boot="$BACKUPS_DIR/boot.img"
@@ -247,8 +253,14 @@ do_install() {
   require_tool adb
   require_tool curl
   require_tool python3
-  require_tool fakeroot
   require_tool tar
+
+  if [ "$(uname -s)" = "Darwin" ]; then
+    echo "NOTE: macOS support is EXPERIMENTAL / UNTESTED on real macOS hardware."
+    echo "      Docker Desktop + Homebrew adb (android-platform-tools) are required."
+    echo ""
+    require_tool docker
+  fi
 
   echo "=== Ubuntu Touch ${RELEASE} (Halium 11) — Full Install / Reinstall ==="
   wait_for_twrp
@@ -262,7 +274,12 @@ do_install() {
 
   if [ ! -f "$ROOTFS_IMG" ]; then
     echo ">>> Downloading & building Ubuntu Touch ${RELEASE} rootfs.img with all A70 Halium 11 overlays..."
-    fakeroot "$REPO_ROOT/scripts/build-rootfs-halium11.sh" "$RELEASE"
+    if [ "$(uname -s)" = "Linux" ] && command -v fakeroot >/dev/null 2>&1 && [ -x /sbin/mke2fs ]; then
+      fakeroot "$REPO_ROOT/scripts/build-rootfs-halium11.sh" "$RELEASE"
+    else
+      require_tool docker
+      "$REPO_ROOT/scripts/build-rootfs-halium11-docker.sh" "$RELEASE"
+    fi
   fi
 
   echo ""
