@@ -140,18 +140,18 @@ backup_partitions() {
   mkdir -p "$BACKUPS_DIR"
   if [ ! -f "$BACKUPS_DIR/boot.img" ]; then
     echo ">>> Backing up current boot partition to backups/boot.img..."
-    adb shell "dd if=$BOOT_DEV of=/tmp/boot_bak.img bs=4M 2>/dev/null"
+    adb shell "dd if=$BOOT_DEV of=/tmp/boot_bak.img bs=4194304" < /dev/null
     adb pull /tmp/boot_bak.img "$BACKUPS_DIR/boot.img"
-    adb shell "rm -f /tmp/boot_bak.img"
+    adb shell "rm -f /tmp/boot_bak.img" < /dev/null
   else
     echo ">>> Backup backups/boot.img already exists (keeping original)."
   fi
 
   if [ ! -f "$BACKUPS_DIR/dtbo.img" ]; then
     echo ">>> Backing up current dtbo partition to backups/dtbo.img..."
-    adb shell "dd if=$DTBO_DEV of=/tmp/dtbo_bak.img bs=4M 2>/dev/null"
+    adb shell "dd if=$DTBO_DEV of=/tmp/dtbo_bak.img bs=4194304" < /dev/null
     adb pull /tmp/dtbo_bak.img "$BACKUPS_DIR/dtbo.img"
-    adb shell "rm -f /tmp/dtbo_bak.img"
+    adb shell "rm -f /tmp/dtbo_bak.img" < /dev/null
   else
     echo ">>> Backup backups/dtbo.img already exists (keeping original)."
   fi
@@ -159,7 +159,7 @@ backup_partitions() {
 
 prepare_vendor_overrides_from_phone() {
   mkdir -p "$H11_BUILD"
-  adb shell "mount /vendor 2>/dev/null || true"
+  adb shell "mount /vendor 2>/dev/null || true" < /dev/null
 
   if [ ! -f "$H11_BUILD/vndservicemanager.patched" ]; then
     echo ">>> Pulling /vendor/bin/vndservicemanager from phone and patching SELinux checks..."
@@ -280,11 +280,11 @@ do_install() {
 
   echo ">>> Flashing Halium 11 boot image..."
   adb push "$boot_img" /tmp/halium-boot.img
-  adb shell "dd if=/tmp/halium-boot.img of=$BOOT_DEV bs=4M && rm -f /tmp/halium-boot.img && sync"
+  adb shell "dd if=/tmp/halium-boot.img of=$BOOT_DEV bs=4194304 && rm -f /tmp/halium-boot.img && sync" < /dev/null
 
   if [[ "${do_wipe_data:-Y}" =~ ^[Yy]$ ]]; then
     echo ">>> Cleaning previous Ubuntu Touch user/system data..."
-    adb shell "rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery"
+    adb shell "rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery" < /dev/null
   fi
 
   echo ">>> Pushing android-rootfs.img to /data/..."
@@ -293,7 +293,7 @@ do_install() {
   echo ">>> Pushing rootfs.img (${RELEASE}) to /data/..."
   adb push "$ROOTFS_IMG" /data/rootfs.img
 
-  adb shell "sync && ls -lh /data/rootfs.img /data/android-rootfs.img"
+  adb shell "sync && ls -lh /data/rootfs.img /data/android-rootfs.img" < /dev/null
   echo ">>> Install complete! Rebooting into Ubuntu Touch ${RELEASE}..."
   adb reboot
 }
@@ -307,7 +307,7 @@ do_wipe() {
   echo ""
   wait_for_twrp
 
-  if ! adb shell "[ -f /data/rootfs.img ] && [ -f /data/android-rootfs.img ]"; then
+  if ! adb shell "[ -f /data/rootfs.img ] && [ -f /data/android-rootfs.img ]" < /dev/null; then
     echo "ERROR: /data/rootfs.img or /data/android-rootfs.img is missing on the phone." >&2
     echo "       Run option [1] (Full Install / Reinstall) instead." >&2
     exit 1
@@ -320,7 +320,7 @@ do_wipe() {
   fi
 
   echo ">>> Wiping Ubuntu Touch user/system/android data..."
-  adb shell "rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery && sync"
+  adb shell "rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery && sync" < /dev/null
   echo ">>> Factory reset complete! Rebooting into Ubuntu Touch welcome wizard..."
   adb reboot
 }
