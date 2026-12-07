@@ -26,6 +26,7 @@ This repository contains:
     - Vibration, Sensors / Screen rotation, Battery & Charging
   - **Known limitations**:
     - Under-display optical fingerprint sensor (`ISecBiometricsFingerprint@2.1`) is proprietary and not supported by Lomiri/`biometryd`.
+    - **Factory reset with TWRP**: *Settings → Reset → Erase all data* reboots into recovery expecting UBports recovery (`ubuntu_command`), so TWRP ignores it. To factory-reset cleanly from TWRP **without** deleting Ubuntu Touch, remove only `/data/user-data`, `/data/system-data`, and `/data/android-data` (keep `/data/rootfs.img` and `/data/android-rootfs.img`).
 - **Halium 9 port (Legacy)**: Based on the original Halium 9 port by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
 
 ---
@@ -36,7 +37,7 @@ This repository contains:
 - **Kernel**: [LineageOS/android_kernel_samsung_sm6150](https://github.com/LineageOS/android_kernel_samsung_sm6150) (`lineage-21`, Linux 4.14.190)
 - **Android GSI**: UBports official Halium 11 `arm64` GSI (`halium_halium_arm64.tar.xz`)
 - **Vendor / DTBO / Boot base**: Samsung stock Android 11 firmware (`SM-A705FN`, `A705FNXXU5DXD2`, U5 bootloader)
-- **Rootfs**: Ubuntu Touch `24.04-1.x` / `24.04-2.x` (`arm64/android9plus`)
+- **Rootfs**: Ubuntu Touch **`24.04-1.x`** (`arm64/android9plus`) — **exact tested release** (all overlays, including `overlay/usr/share/lomiri/`, are tested on `24.04-1.x`; newer releases such as `24.04-2.x` are not yet supported/tested)
 
 ### Key Fixes Applied for Halium 11 + Ubuntu Touch 24.04
 1. **Kernel 4.14.190 fixes** ([patches/kernel-halium11/0001-sm6150-halium11-ubuntu-touch-24.04.patch](patches/kernel-halium11/0001-sm6150-halium11-ubuntu-touch-24.04.patch)):
@@ -80,16 +81,25 @@ This repository contains:
      --cmdline-add "security=apparmor" \
      --out build-halium11/halium-boot-h11.img
    ```
-4. **Patch stock `/vendor/bin/vndservicemanager`**:
+4. **Patch stock `/vendor/bin/vndservicemanager` and `/vendor/etc/gps.conf`**:
    ```bash
    python3 ./scripts/patch-vndservicemanager.py \
      --in /path/to/stock-vendor/bin/vndservicemanager \
      --out build-halium11/vndservicemanager.patched
+
+   ./scripts/patch-gps-conf.sh \
+     /path/to/stock-vendor/etc/gps.conf \
+     build-halium11/gps.conf.patched
    ```
-   Copy `vndservicemanager.patched` to `/var/lib/lxc/android/overrides/vndservicemanager` inside `rootfs.img` (mode `0755`) and append [overlay/halium11/lxc-android-config.append](overlay/halium11/lxc-android-config.append) to `/var/lib/lxc/android/config`.
-5. **Flash via TWRP + ADB**:
-   - Flash `boot` (`sda21`), `dtbo` (`sda20`), and stock Android 11 `vendor` (`sda24`).
-   - Push Halium 11 `android-rootfs.img` and Ubuntu Touch 24.04 `rootfs.img` to `/data/`.
+5. **Build the complete `24.04-1.x` `rootfs.img`** (applies all Halium 11 overlays automatically):
+   ```bash
+   fakeroot ./scripts/build-rootfs-halium11.sh 24.04-1.x
+   ```
+6. **Install / Reinstall / Safe Wipe via TWRP + ADB** (all-in-one interactive script):
+   ```bash
+   ./scripts/install-a70-halium11.sh
+   ```
+   - Supports `--install` (auto-detects Android/TWRP, shows bootloader unlock / Developer Mode / TWRP instructions if not detected, backs up `boot`/`dtbo`, pulls & patches `vndservicemanager` and `gps.conf` from `/vendor`, builds `24.04-1.x` `rootfs.img`, flashes `boot`, and pushes `android-rootfs.img` + `rootfs.img`), `--wipe` (safe factory reset keeping `rootfs.img`), and `--guide`.
 
 ---
 

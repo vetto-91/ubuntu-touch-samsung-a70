@@ -1,0 +1,298 @@
+#!/bin/bash
+set -euo pipefail
+
+# All-in-one installer & safe factory-reset tool for
+# Ubuntu Touch 24.04-1.x (Halium 11 + Linux 4.14.190) on Samsung Galaxy A70 (SM-A705FN / a70q).
+#
+# Usage:
+#   ./scripts/install-a70-halium11.sh            # Interactive menu
+#   ./scripts/install-a70-halium11.sh --install  # Full install / reinstall via TWRP
+#   ./scripts/install-a70-halium11.sh --wipe     # Safe factory reset (keeps rootfs.img)
+#   ./scripts/install-a70-halium11.sh --guide    # Show bootloader unlock & TWRP guide
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+H11_BUILD="$REPO_ROOT/build-halium11"
+BACKUPS_DIR="$REPO_ROOT/backups"
+RELEASE="24.04-1.x"
+ROOTFS_IMG="$REPO_ROOT/build-${RELEASE}/rootfs.img"
+
+BOOT_DEV="/dev/block/bootdevice/by-name/boot"
+DTBO_DEV="/dev/block/bootdevice/by-name/dtbo"
+
+print_guide() {
+  cat <<'EOF'
+========================================================================
+ Samsung Galaxy A70 (SM-A705FN / a70q) — Prerequisites & Setup Guide
+========================================================================
+
+1) STOCK FIRMWARE REQUIREMENT
+   - Your phone MUST be on Samsung stock Android 11 vendor
+     (tested on A705FNXXU5DXD2 / U5 bootloader).
+
+2) ENABLE DEVELOPER MODE & OEM UNLOCKING (from Android)
+   - Open Settings -> About phone -> Software information.
+   - Tap "Build number" 7 times until "Developer mode has been turned on".
+   - Go back to Settings -> Developer options:
+       * Enable "OEM unlocking" (requires internet + Samsung account/time check).
+       * Enable "USB debugging".
+
+3) UNLOCK BOOTLOADER (WARNING: ERASES ALL ANDROID DATA!)
+   - Power off the phone completely.
+   - Hold Volume Up + Volume Down together while plugging the USB cable
+     into your PC to enter Download Mode.
+   - Long-press Volume Up to enter "Device Unlock Mode", then press
+     Volume Up again to confirm unlocking the bootloader.
+   - After reboot, complete minimal Android setup and re-enable
+     Developer options -> USB debugging (verify OEM unlocking is greyed out/ON).
+
+4) INSTALL & BOOT TWRP RECOVERY
+   - Flash a compatible TWRP image for a70q via Odin or Heimdall in Download Mode
+     (along with vbmeta disabled if required by your TWRP build).
+   - Boot directly into TWRP:
+       * Connect USB cable, hold Volume Up + Power until the Samsung logo
+         appears, then keep holding Volume Up until TWRP loads.
+
+5) SAFE FACTORY RESET LATER (IMPORTANT!)
+   - In Ubuntu Touch, "Settings -> Reset -> Erase all data" expects UBports
+     recovery and is ignored by TWRP.
+   - NEVER use TWRP's "Wipe -> Data" if you want to keep Ubuntu Touch,
+     because /data/rootfs.img and /data/android-rootfs.img live inside /data!
+   - Instead, use option [2] ("Safe Factory Reset") of this script.
+========================================================================
+EOF
+}
+
+require_tool() {
+  if ! command -v "$1" >/dev/null 2>&1; then
+    echo "ERROR: Required tool '$1' is not installed." >&2
+    exit 1
+  fi
+}
+
+wait_for_twrp() {
+  while true; do
+    local state
+    state="$(adb devices | awk 'NR>1 && NF==2 {print $2; exit}')"
+
+    case "$state" in
+      recovery)
+        echo ">>> Detected device in TWRP recovery."
+        return 0
+        ;;
+      device)
+        echo ">>> Detected device booted in Android (USB debugging active)."
+        read -r -p "Reboot device into TWRP recovery now? [Y/n]: " ans
+        if [[ "${ans:-Y}" =~ ^[Yy]$ ]]; then
+          adb reboot recovery
+          echo ">>> Waiting for TWRP recovery..."
+          sleep 6
+          continue
+        fi
+        ;;
+      unauthorized)
+        echo ">>> Device detected, but USB debugging is UNAUTHORIZED."
+        echo "    Accept the 'Allow USB debugging?' prompt on your phone screen."
+        ;;
+      *)
+        echo ">>> No device detected in TWRP recovery via ADB."
+        echo "    Make sure the phone is connected via USB and booted into TWRP."
+        read -r -p "Show Bootloader Unlock / Developer Mode / TWRP guide? [y/N]: " show_g
+        if [[ "${show_g:-N}" =~ ^[Yy]$ ]]; then
+          print_guide
+        fi
+        ;;
+    esac
+
+    read -r -p "Press ENTER to re-check ADB (or Ctrl+C to abort)... " _
+  done
+}
+
+find_boot_img() {
+  for candidate in \
+    "$H11_BUILD/halium-boot-h11-v3-apparmor.img" \
+    "$H11_BUILD/halium-boot-h11.img"; do
+    if [ -f "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_android_rootfs() {
+  for candidate in \
+    "$H11_BUILD/stock-a11/android-rootfs.img" \
+    "$H11_BUILD/android-rootfs.img"; do
+    if [ -f "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+backup_partitions() {
+  mkdir -p "$BACKUPS_DIR"
+  if [ ! -f "$BACKUPS_DIR/boot.img" ]; then
+    echo ">>> Backing up current boot partition to backups/boot.img..."
+    adb shell "dd if=$BOOT_DEV of=/tmp/boot_bak.img bs=4M 2>/dev/null"
+    adb pull /tmp/boot_bak.img "$BACKUPS_DIR/boot.img"
+    adb shell "rm -f /tmp/boot_bak.img"
+  else
+    echo ">>> Backup backups/boot.img already exists (keeping original)."
+  fi
+
+  if [ ! -f "$BACKUPS_DIR/dtbo.img" ]; then
+    echo ">>> Backing up current dtbo partition to backups/dtbo.img..."
+    adb shell "dd if=$DTBO_DEV of=/tmp/dtbo_bak.img bs=4M 2>/dev/null"
+    adb pull /tmp/dtbo_bak.img "$BACKUPS_DIR/dtbo.img"
+    adb shell "rm -f /tmp/dtbo_bak.img"
+  else
+    echo ">>> Backup backups/dtbo.img already exists (keeping original)."
+  fi
+}
+
+prepare_vendor_overrides_from_phone() {
+  mkdir -p "$H11_BUILD"
+  adb shell "mount /vendor 2>/dev/null || true"
+
+  if [ ! -f "$H11_BUILD/vndservicemanager.patched" ]; then
+    echo ">>> Pulling /vendor/bin/vndservicemanager from phone and patching SELinux checks..."
+    adb pull /vendor/bin/vndservicemanager "$H11_BUILD/vndservicemanager.orig"
+    python3 "$REPO_ROOT/scripts/patch-vndservicemanager.py" \
+      --in "$H11_BUILD/vndservicemanager.orig" \
+      --out "$H11_BUILD/vndservicemanager.patched"
+  fi
+
+  if [ ! -f "$H11_BUILD/gps.conf.patched" ]; then
+    echo ">>> Pulling /vendor/etc/gps.conf from phone and generating standalone GNSS config..."
+    adb pull /vendor/etc/gps.conf "$H11_BUILD/gps.conf.orig"
+    "$REPO_ROOT/scripts/patch-gps-conf.sh" \
+      "$H11_BUILD/gps.conf.orig" \
+      "$H11_BUILD/gps.conf.patched"
+  fi
+}
+
+do_install() {
+  require_tool adb
+  require_tool python3
+  require_tool fakeroot
+
+  echo "=== Ubuntu Touch ${RELEASE} (Halium 11) — Full Install / Reinstall ==="
+  wait_for_twrp
+
+  local boot_img android_img
+  if ! boot_img="$(find_boot_img)"; then
+    echo "ERROR: Halium 11 boot image not found in $H11_BUILD/." >&2
+    echo "       Build it first using ./scripts/build-kernel-halium11-docker.sh + ./scripts/repack-boot.py (see README.md)." >&2
+    exit 1
+  fi
+
+  if ! android_img="$(find_android_rootfs)"; then
+    echo "ERROR: Halium 11 android-rootfs.img not found in $H11_BUILD/." >&2
+    echo "       Extract UBports Halium 11 arm64 GSI (android-rootfs.img) into $H11_BUILD/android-rootfs.img." >&2
+    exit 1
+  fi
+
+  prepare_vendor_overrides_from_phone
+
+  if [ ! -f "$ROOTFS_IMG" ]; then
+    echo ">>> Building Ubuntu Touch ${RELEASE} rootfs.img with all A70 Halium 11 overlays..."
+    fakeroot "$REPO_ROOT/scripts/build-rootfs-halium11.sh" "$RELEASE"
+  fi
+
+  echo ""
+  echo "Ready to flash:"
+  echo "  - Boot image:      $boot_img -> $BOOT_DEV"
+  echo "  - Android GSI:     $android_img -> /data/android-rootfs.img"
+  echo "  - Ubuntu rootfs:   $ROOTFS_IMG -> /data/rootfs.img"
+  echo ""
+  read -r -p "Also wipe existing Ubuntu Touch user/system data for a clean install? [Y/n]: " do_wipe_data
+  read -r -p "Type YES to start flashing (experimental, proceed at your own risk): " confirm
+  if [ "$confirm" != "YES" ]; then
+    echo "Aborted."
+    exit 1
+  fi
+
+  backup_partitions
+
+  echo ">>> Flashing Halium 11 boot image..."
+  adb push "$boot_img" /tmp/halium-boot.img
+  adb shell "dd if=/tmp/halium-boot.img of=$BOOT_DEV bs=4M && rm -f /tmp/halium-boot.img && sync"
+
+  if [[ "${do_wipe_data:-Y}" =~ ^[Yy]$ ]]; then
+    echo ">>> Cleaning previous Ubuntu Touch user/system data..."
+    adb shell "rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery"
+  fi
+
+  echo ">>> Pushing android-rootfs.img to /data/..."
+  adb push "$android_img" /data/android-rootfs.img
+
+  echo ">>> Pushing rootfs.img (${RELEASE}) to /data/..."
+  adb push "$ROOTFS_IMG" /data/rootfs.img
+
+  adb shell "sync && ls -lh /data/rootfs.img /data/android-rootfs.img"
+  echo ">>> Install complete! Rebooting into Ubuntu Touch ${RELEASE}..."
+  adb reboot
+}
+
+do_wipe() {
+  require_tool adb
+
+  echo "=== Ubuntu Touch ${RELEASE} — Safe Factory Reset (via TWRP) ==="
+  echo "This deletes ONLY user/app data (/data/user-data, /data/system-data, /data/android-data)"
+  echo "and KEEPS /data/rootfs.img and /data/android-rootfs.img intact."
+  echo ""
+  wait_for_twrp
+
+  if ! adb shell "[ -f /data/rootfs.img ] && [ -f /data/android-rootfs.img ]"; then
+    echo "ERROR: /data/rootfs.img or /data/android-rootfs.img is missing on the phone." >&2
+    echo "       Run option [1] (Full Install / Reinstall) instead." >&2
+    exit 1
+  fi
+
+  read -r -p "Type YES to erase all Ubuntu Touch user data and reboot: " confirm
+  if [ "$confirm" != "YES" ]; then
+    echo "Aborted."
+    exit 1
+  fi
+
+  echo ">>> Wiping Ubuntu Touch user/system/android data..."
+  adb shell "rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery && sync"
+  echo ">>> Factory reset complete! Rebooting into Ubuntu Touch welcome wizard..."
+  adb reboot
+}
+
+case "${1:-}" in
+  --install)
+    do_install
+    ;;
+  --wipe)
+    do_wipe
+    ;;
+  --guide|--help|-h)
+    print_guide
+    ;;
+  "")
+    echo "================================================================"
+    echo " Ubuntu Touch ${RELEASE} (Halium 11) — Samsung Galaxy A70 (a70q)"
+    echo "================================================================"
+    echo "  1) Full Install / Reinstall Ubuntu Touch ${RELEASE} (via TWRP)"
+    echo "  2) Safe Factory Reset / Wipe user data (keeps Ubuntu Touch OS)"
+    echo "  3) Show Bootloader Unlock, Developer Mode & TWRP Guide"
+    echo "  q) Quit"
+    echo ""
+    read -r -p "Select an option [1/2/3/q]: " choice
+    case "$choice" in
+      1) do_install ;;
+      2) do_wipe ;;
+      3) print_guide ;;
+      q|Q) exit 0 ;;
+      *) echo "Invalid option." >&2; exit 1 ;;
+    esac
+    ;;
+  *)
+    echo "Unknown argument: $1 (use --install, --wipe, or --guide)" >&2
+    exit 1
+    ;;
+esac

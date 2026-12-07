@@ -1,6 +1,6 @@
 # Never commit device backups, personal data, crash logs, or large build artifacts
 backups/
-build-24.04/
+build-24.04*/
 build-halium11/
 build-tools/
 original-xda/
