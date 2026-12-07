@@ -127,12 +127,13 @@ jobs:
           path: heimdall-windows-x86_64.zip
 
   release:
-    needs: [build-linux, build-macos, build-windows]
+    needs: [build-linux, build-windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - name: Download Linux and Windows artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: heimdall-*
           path: release-assets
           merge-multiple: true
 
@@ -154,3 +155,20 @@ jobs:
               --title "Heimdall CLI Tools (${TAG_NAME})" \
               --notes "Prebuilt **Grimler/Heimdall** CLI binaries (MIT license) for flashing TWRP on Samsung Galaxy A70 (SM-A705FN / a70q) from Linux, Windows, and macOS."
           fi
+
+  release-macos:
+    needs: [build-macos, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download macOS artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: heimdall-macos
+          path: release-assets
+
+      - name: Upload macOS asset to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          gh release upload "${TAG_NAME}" release-assets/* --clobber
