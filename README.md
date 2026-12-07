@@ -1,5 +1,12 @@
 # Ubuntu Touch 24.04 (Noble) for Samsung Galaxy A70 (`a70q` / SM-A705FN)
 
+> [!WARNING]
+> **Disclaimer — Experimental Project Only**
+>
+> - I am **not a programmer/developer**. This project was created with the assistance of **AI under human supervision** and real-device testing.
+> - Everything in this repository is provided **"AS-IS"**, strictly as an **experiment and test project** — it is **NOT intended for daily use**.
+> - Flashing custom kernels, boot images, and rootfs carries inherent risks. **I take no responsibility** for bricked devices, data loss, hardware damage, security issues, or any other problems resulting from using this repository. Proceed at your own risk and always back up your data first.
+
 Unofficial **Ubuntu Touch 24.04 (Noble)** port for the **Samsung Galaxy A70 (`SM-A705FN`, codename `a70q`, Snapdragon 675 / `sm6150`)**.
 
 This repository contains:
