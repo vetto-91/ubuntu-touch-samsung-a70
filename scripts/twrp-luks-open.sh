@@ -7,6 +7,7 @@ set -euo pipefail
 #   ./scripts/twrp-luks-open.sh                    # Unlock and mount /data
 #   ./scripts/twrp-luks-open.sh --close            # Unmount /data and close LUKS2 mapper
 #   ./scripts/twrp-luks-open.sh --change-key       # Safely change LUKS2 passphrase (keeps all data)
+#   ./scripts/twrp-luks-open.sh --factory-reset    # Safe factory reset (keeps OS & encryption)
 #   ./scripts/twrp-luks-open.sh --erase            # Crypto-shred: erase ALL LUKS2 keys (IRREVERSIBLE!)
 #   ./scripts/twrp-luks-open.sh --install-offline  # Install standalone /cache/a70-luks (usable in TWRP without PC)
 
@@ -101,6 +102,42 @@ case "${1:-}" in
     exit 0
     ;;
 
+  --factory-reset)
+    push_cryptsetup
+    if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
+      echo "ERROR: $USERDATA_DEV is not LUKS-encrypted (use ./scripts/install-a70-halium11.sh --wipe instead)." >&2
+      exit 1
+    fi
+    echo "=== Ubuntu Touch LUKS2 — Safe Factory Reset (keeps OS & encryption) ==="
+    read -r -p "Type YES to erase all Ubuntu Touch user/app data: " confirm
+    if [ "$confirm" != "YES" ]; then
+      echo "Aborted."
+      exit 1
+    fi
+    if adb shell "[ -b /dev/mapper/$MAPPER ]" < /dev/null; then
+      echo ">>> /dev/mapper/$MAPPER is already open (reusing unlocked volume)."
+    else
+      read -r -s -p "Enter LUKS2 passphrase: " PASS
+      echo ""
+      if [ -z "$PASS" ]; then
+        echo "ERROR: Empty passphrase." >&2
+        exit 1
+      fi
+      TMP_K="$(mktemp)"
+      trap 'rm -f "$TMP_K"; adb shell "rm -f /tmp/k_open" < /dev/null 2>/dev/null || true' EXIT
+      chmod 600 "$TMP_K"
+      printf "%s" "$PASS" > "$TMP_K"
+      unset PASS
+      adb push "$TMP_K" /tmp/k_open >/dev/null
+      rm -f "$TMP_K"
+      adb shell "chmod 600 /tmp/k_open && $CS_CMD luksOpen --disable-locks --key-file /tmp/k_open $USERDATA_DEV $MAPPER; rm -f /tmp/k_open" < /dev/null
+    fi
+    echo ">>> Wiping Ubuntu Touch user/system/android data (keeping rootfs.img & android-rootfs.img)..."
+    adb shell "mkdir -p /data; mountpoint -q /data 2>/dev/null || mount -t ext4 /dev/mapper/$MAPPER /data; rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery && sync && umount /data && $CS_CMD luksClose --disable-locks $MAPPER && rm -rf /tmp/cs && sync" < /dev/null
+    echo ">>> Factory reset complete! Tap 'Reboot -> System' in TWRP (or run 'adb reboot')."
+    exit 0
+    ;;
+
   --erase)
     push_cryptsetup
     if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
@@ -162,9 +199,13 @@ case "${1:-}" in
     ;;
   factory-reset)
     echo "Safe offline factory reset: erases user/app data, KEEPS Ubuntu Touch OS."
-    $CS luksOpen --disable-locks "$DEV" "$MAPPER"
+    if [ -b "/dev/mapper/$MAPPER" ]; then
+      echo "Volume /dev/mapper/$MAPPER is already open, proceeding..."
+    else
+      $CS luksOpen --disable-locks "$DEV" "$MAPPER"
+    fi
     mkdir -p /data
-    mount -t ext4 "/dev/mapper/$MAPPER" /data
+    mountpoint -q /data 2>/dev/null || mount -t ext4 "/dev/mapper/$MAPPER" /data
     rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery
     sync
     umount /data
@@ -197,11 +238,12 @@ EOF
     rm -f "$TMP_SCRIPT"
     adb shell "chmod 755 /cache/a70-luks /cache/a70-luks-bin/lib/ld-musl-aarch64.so.1 /cache/a70-luks-bin/cryptsetup && sync" < /dev/null
     echo ">>> Installed! In TWRP Terminal (no PC/USB needed), run:"
-    echo "      /cache/a70-luks change-key   # Change passphrase safely"
-    echo "      /cache/a70-luks open         # Unlock & mount /data"
-    echo "      /cache/a70-luks close        # Unmount & lock /data"
-    echo "      /cache/a70-luks erase        # Destroy all keys (crypto-shred)"
-    echo "      /cache/a70-luks status       # Inspect LUKS2 header"
+    echo "      /cache/a70-luks change-key     # Change passphrase safely"
+    echo "      /cache/a70-luks factory-reset  # Safe factory reset (keeps OS & encryption)"
+    echo "      /cache/a70-luks open           # Unlock & mount /data"
+    echo "      /cache/a70-luks close          # Unmount & lock /data"
+    echo "      /cache/a70-luks erase          # Destroy all keys + header (crypto-shred)"
+    echo "      /cache/a70-luks status         # Inspect LUKS2 header"
     exit 0
     ;;
 
@@ -209,7 +251,7 @@ EOF
     ;;
 
   *)
-    echo "Unknown option: $1 (use --close, --change-key, --erase, or --install-offline)" >&2
+    echo "Unknown option: $1 (use --close, --change-key, --factory-reset, --erase, or --install-offline)" >&2
     exit 1
     ;;
 esac

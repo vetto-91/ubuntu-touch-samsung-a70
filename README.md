@@ -115,10 +115,11 @@ This repository contains:
      ```
    - Manage encrypted `/data` from TWRP (unlock/mount, safe passphrase change without data loss, crypto-shred `--erase`, or `--install-offline` to install `/cache/a70-luks` for standalone TWRP Terminal use without a PC):
      ```bash
-     ./scripts/twrp-luks-open.sh                  # Unlock & mount /data in TWRP
-     ./scripts/twrp-luks-open.sh --close          # Unmount & lock /data
-     ./scripts/twrp-luks-open.sh --change-key     # Change passphrase safely (keeps all data)
-     ./scripts/twrp-luks-open.sh --erase          # Destroy all LUKS2 keys (crypto-shred)
+     ./scripts/twrp-luks-open.sh                   # Unlock & mount /data in TWRP
+     ./scripts/twrp-luks-open.sh --close           # Unmount & lock /data
+     ./scripts/twrp-luks-open.sh --change-key      # Change passphrase safely (keeps all data)
+     ./scripts/twrp-luks-open.sh --factory-reset   # Safe factory reset (keeps OS & encryption)
+     ./scripts/twrp-luks-open.sh --erase           # Destroy all LUKS2 keys + header (crypto-shred)
      ./scripts/twrp-luks-open.sh --install-offline # Install /cache/a70-luks for TWRP without PC
      ```
 
