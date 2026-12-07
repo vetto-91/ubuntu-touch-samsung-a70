@@ -117,9 +117,11 @@ case "${1:-}" in
       echo "Aborted."
       exit 1
     fi
-    adb shell "umount /tmp/r 2>/dev/null || true; umount /data 2>/dev/null || true; $CS_CMD luksClose --disable-locks $MAPPER 2>/dev/null || true; $CS_CMD luksErase --disable-locks -q $USERDATA_DEV && sync" < /dev/null
-    echo ">>> All LUKS2 keys permanently destroyed."
-    echo "    To reinstall unencrypted Ubuntu Touch, format Data in TWRP and run ./scripts/install-a70-halium11.sh --install"
+    adb shell "umount /tmp/r 2>/dev/null || true; umount /data 2>/dev/null || true; $CS_CMD luksClose --disable-locks $MAPPER 2>/dev/null || true; $CS_CMD luksErase --disable-locks -q $USERDATA_DEV && dd if=/dev/zero of=$USERDATA_DEV bs=1048576 count=16 2>/dev/null && sync" < /dev/null
+    echo ">>> All LUKS2 keys, tokens, and headers permanently destroyed."
+    echo "    Next steps to make the phone bootable again:"
+    echo "      - Encrypted reinstall:   ./scripts/encrypt-userdata-twrp.sh it"
+    echo "      - Unencrypted reinstall: ./scripts/install-a70-halium11.sh --install"
     exit 0
     ;;
 
@@ -158,22 +160,35 @@ case "${1:-}" in
     $CS luksChangeKey --disable-locks "$DEV"
     echo "Passphrase changed successfully."
     ;;
+  factory-reset)
+    echo "Safe offline factory reset: erases user/app data, KEEPS Ubuntu Touch OS."
+    $CS luksOpen --disable-locks "$DEV" "$MAPPER"
+    mkdir -p /data
+    mount -t ext4 "/dev/mapper/$MAPPER" /data
+    rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery
+    sync
+    umount /data
+    $CS luksClose --disable-locks "$MAPPER"
+    echo "Factory reset complete! You can reboot into System now."
+    ;;
   erase)
-    echo "WARNING: This permanently destroys ALL LUKS2 keys!"
+    echo "WARNING: This permanently destroys ALL LUKS2 keys, tokens, and headers!"
+    echo "         (Reinstalling Ubuntu Touch afterward requires a PC or SD backup.)"
     printf "Type ERASE to confirm: "
     read -r ans
     if [ "$ans" != "ERASE" ]; then echo "Aborted."; exit 1; fi
     umount /data 2>/dev/null || true
     $CS luksClose --disable-locks "$MAPPER" 2>/dev/null || true
     $CS luksErase --disable-locks -q "$DEV"
+    dd if=/dev/zero of="$DEV" bs=1048576 count=16 2>/dev/null || true
     sync
-    echo "All LUKS2 keys destroyed."
+    echo "All LUKS2 keys, tokens, and headers destroyed."
     ;;
   status)
     $CS luksDump "$DEV"
     ;;
   *)
-    echo "Usage: /cache/a70-luks {open|close|change-key|erase|status}"
+    echo "Usage: /cache/a70-luks {open|close|change-key|factory-reset|erase|status}"
     exit 1
     ;;
 esac

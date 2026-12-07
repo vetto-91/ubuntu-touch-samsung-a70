@@ -15,6 +15,25 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 H11_BUILD="$REPO_ROOT/build-halium11"
+
+case "${1:-}" in
+  --change-key)
+    echo "NOTE: To change your LUKS2 passphrase WITHOUT losing data, run:" >&2
+    echo "  ./scripts/twrp-luks-open.sh --change-key" >&2
+    exit 1
+    ;;
+  --erase)
+    echo "NOTE: To erase all LUKS2 keys (crypto-shred), run:" >&2
+    echo "  ./scripts/twrp-luks-open.sh --erase" >&2
+    exit 1
+    ;;
+  -*)
+    echo "Usage: $0 [KEYBOARD_LAYOUT]   (e.g. $0 it)" >&2
+    echo "For passphrase change, mount, or key erase, use ./scripts/twrp-luks-open.sh" >&2
+    exit 1
+    ;;
+esac
+
 KB_LAYOUT="${1:-it}"
 RELEASE="24.04-1.x"
 
