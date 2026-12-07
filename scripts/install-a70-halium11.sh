@@ -16,6 +16,8 @@ BACKUPS_DIR="$REPO_ROOT/backups"
 RELEASE="24.04-1.x"
 ROOTFS_IMG="$REPO_ROOT/build-${RELEASE}/rootfs.img"
 HALIUM11_GSI_URL="https://ci.ubports.com/job/UBportsCommunityPortsJenkinsCI/job/ubports%252Fporting%252Fcommunity-ports%252Fjenkins-ci%252Fgeneric_arm64/job/halium-11.0/lastSuccessfulBuild/artifact/halium_halium_arm64.tar.xz"
+HEIMDALL_RELEASE_BASE="https://github.com/vetto-91/ubuntu-touch-samsung-a70/releases/download/heimdall-v1"
+TOOLS_DIR="$REPO_ROOT/build-tools"
 
 BOOT_DEV="/dev/block/bootdevice/by-name/boot"
 DTBO_DEV="/dev/block/bootdevice/by-name/dtbo"
@@ -323,12 +325,51 @@ do_wipe() {
   adb reboot
 }
 
+do_get_heimdall() {
+  require_tool curl
+  require_tool tar
+
+  local os arch asset
+  os="$(uname -s)"
+  arch="$(uname -m)"
+
+  case "${os}:${arch}" in
+    Linux:x86_64)   asset="heimdall-linux-x86_64.tar.gz" ;;
+    Darwin:arm64)   asset="heimdall-macos-arm64.tar.gz" ;;
+    Darwin:x86_64)  asset="heimdall-macos-x86_64.tar.gz" ;;
+    *)
+      echo "No prebuilt archive for ${os}/${arch}." >&2
+      echo "Check https://github.com/vetto-91/ubuntu-touch-samsung-a70/releases/tag/heimdall-v1 (Windows zip also available there)." >&2
+      exit 1
+      ;;
+  esac
+
+  mkdir -p "$TOOLS_DIR"
+  echo ">>> Downloading prebuilt Grimler/Heimdall (${asset})..."
+  curl -fSL -o "$TOOLS_DIR/${asset}" "${HEIMDALL_RELEASE_BASE}/${asset}"
+  tar -xzf "$TOOLS_DIR/${asset}" -C "$TOOLS_DIR"
+  rm -f "$TOOLS_DIR/${asset}"
+
+  local bin_path
+  bin_path="$(find "$TOOLS_DIR" -maxdepth 2 -type f -name heimdall | head -n 1)"
+  chmod +x "$bin_path"
+  echo ">>> Heimdall ready at: $bin_path"
+  "$bin_path" version || true
+  echo ""
+  echo "To flash TWRP from Download Mode (Vol+ + Vol- + USB):"
+  echo "  sudo \"$bin_path\" flash --RECOVERY /path/to/twrp-a70q.img --no-reboot"
+  echo "Then hold Vol+ + Power to boot straight into TWRP."
+}
+
 case "${1:-}" in
   --install)
     do_install
     ;;
   --wipe)
     do_wipe
+    ;;
+  --get-heimdall)
+    do_get_heimdall
     ;;
   --guide|--help|-h)
     print_guide
@@ -340,19 +381,21 @@ case "${1:-}" in
     echo "  1) Full Install / Reinstall Ubuntu Touch ${RELEASE} (via TWRP)"
     echo "  2) Safe Factory Reset / Wipe user data (keeps Ubuntu Touch OS)"
     echo "  3) Show Bootloader Unlock, Developer Mode & TWRP Guide"
+    echo "  4) Download prebuilt Heimdall CLI (for flashing TWRP)"
     echo "  q) Quit"
     echo ""
-    read -r -p "Select an option [1/2/3/q]: " choice
+    read -r -p "Select an option [1/2/3/4/q]: " choice
     case "$choice" in
       1) do_install ;;
       2) do_wipe ;;
       3) print_guide ;;
+      4) do_get_heimdall ;;
       q|Q) exit 0 ;;
       *) echo "Invalid option." >&2; exit 1 ;;
     esac
     ;;
   *)
-    echo "Unknown argument: $1 (use --install, --wipe, or --guide)" >&2
+    echo "Unknown argument: $1 (use --install, --wipe, --get-heimdall, or --guide)" >&2
     exit 1
     ;;
 esac

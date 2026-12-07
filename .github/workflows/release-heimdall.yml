@@ -1,0 +1,147 @@
+name: Build and Release Heimdall (Linux / Windows / macOS)
+
+on:
+  push:
+    tags:
+      - 'heimdall-*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. heimdall-v1)'
+        required: true
+        default: 'heimdall-v1'
+
+permissions:
+  contents: write
+
+env:
+  HEIMDALL_REPO: https://git.sr.ht/~grimler/Heimdall
+  HEIMDALL_REF: master
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config libusb-1.0-0-dev
+
+      - name: Clone Grimler Heimdall
+        run: git clone --depth 1 --branch "${HEIMDALL_REF}" "${HEIMDALL_REPO}" heimdall-src
+
+      - name: Build Heimdall CLI (Linux x86_64)
+        run: |
+          cmake -S heimdall-src -B build -DCMAKE_BUILD_TYPE=Release -DDISABLE_FRONTEND=ON
+          cmake --build build -j"$(nproc)"
+          ./build/bin/heimdall version
+
+      - name: Package artifact
+        run: |
+          mkdir -p dist/heimdall-linux-x86_64
+          cp build/bin/heimdall heimdall-src/LICENSE dist/heimdall-linux-x86_64/
+          tar -czf heimdall-linux-x86_64.tar.gz -C dist heimdall-linux-x86_64
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: heimdall-linux-x86_64
+          path: heimdall-linux-x86_64.tar.gz
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Install build dependencies
+        run: brew install cmake pkg-config libusb
+
+      - name: Clone Grimler Heimdall
+        run: git clone --depth 1 --branch "${HEIMDALL_REF}" "${HEIMDALL_REPO}" heimdall-src
+
+      - name: Build Heimdall CLI (macOS)
+        run: |
+          cmake -S heimdall-src -B build -DCMAKE_BUILD_TYPE=Release -DDISABLE_FRONTEND=ON
+          cmake --build build -j"$(sysctl -n hw.ncpu)"
+          ./build/bin/heimdall version
+
+      - name: Package artifact
+        run: |
+          ARCH="$(uname -m)"
+          mkdir -p "dist/heimdall-macos-${ARCH}"
+          cp build/bin/heimdall heimdall-src/LICENSE "dist/heimdall-macos-${ARCH}/"
+          tar -czf "heimdall-macos-${ARCH}.tar.gz" -C dist "heimdall-macos-${ARCH}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: heimdall-macos
+          path: heimdall-macos-*.tar.gz
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Setup MSYS2 MinGW64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-libusb
+            zip
+
+      - name: Clone Grimler Heimdall
+        run: git clone --depth 1 --branch "${HEIMDALL_REF}" "${HEIMDALL_REPO}" heimdall-src
+
+      - name: Build static Heimdall CLI (Windows x86_64)
+        run: |
+          cmake -S heimdall-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDISABLE_FRONTEND=ON
+          cmake --build build -j"$(nproc)"
+          ./build/bin/heimdall.exe version
+
+      - name: Package artifact
+        run: |
+          mkdir -p dist/heimdall-windows-x86_64
+          cp build/bin/heimdall.exe heimdall-src/LICENSE dist/heimdall-windows-x86_64/
+          (cd dist && zip -r ../heimdall-windows-x86_64.zip heimdall-windows-x86_64)
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: heimdall-windows-x86_64
+          path: heimdall-windows-x86_64.zip
+
+  release:
+    needs: [build-linux, build-macos, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: |
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" release-assets/* --clobber
+          else
+            gh release create "${TAG_NAME}" release-assets/* \
+              --title "Heimdall CLI Tools (${TAG_NAME})" \
+              --notes "Prebuilt **Grimler/Heimdall** CLI binaries (MIT license) for flashing TWRP on Samsung Galaxy A70 (SM-A705FN / a70q) from Linux, Windows, and macOS."
+          fi
