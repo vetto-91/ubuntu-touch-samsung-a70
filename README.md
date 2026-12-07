@@ -107,6 +107,20 @@ This repository contains:
    > The **macOS** and **Windows PowerShell** paths delegate `rootfs.img` / `initrd` / kernel builds to Docker (`scripts/build-rootfs-halium11-docker.sh`), and have **not** been tested on real macOS or Windows machines — use at your own risk (on Windows, WSL2 + the Linux script is an alternative).
 
    - Supports `--install` / `-Install` (auto-detects Android/TWRP, shows bootloader unlock / Developer Mode / TWRP instructions if not detected, backs up `boot`/`dtbo`, pulls & patches `vndservicemanager` and `gps.conf` from `/vendor`, downloads Halium 11 GSI, compiles the patched kernel, builds `24.04-1.x` `rootfs.img`, flashes `boot`, and pushes `android-rootfs.img` + `rootfs.img`), `--wipe` / `-Wipe` (safe factory reset keeping `rootfs.img`), `--get-heimdall` / `-GetHeimdall` (downloads prebuilt Grimler/Heimdall from GitHub Releases `heimdall-v1`), and `--guide` / `-Guide`.
+7. **Optional — Full-Disk Encryption (LUKS2 AES-256-XTS + Argon2id + `unl0kr` touch keyboard)**:
+   - Encrypts the entire `userdata` partition with **LUKS2 (`aes-xts-plain64`, 512-bit, SHA-256, Argon2id)** using the kernel's hardware-accelerated ARMv8 AES-CE, with an on-screen touch unlock keyboard (`unl0kr`, Italian `it` layout by default) in `initrd` (powered by [scripts/drm-prime.c](scripts/drm-prime.c) + [scripts/patch-initrd-luks.sh](scripts/patch-initrd-luks.sh)).
+   - Encrypt & install from TWRP:
+     ```bash
+     ./scripts/encrypt-userdata-twrp.sh it
+     ```
+   - Manage encrypted `/data` from TWRP (unlock/mount, safe passphrase change without data loss, crypto-shred `--erase`, or `--install-offline` to install `/cache/a70-luks` for standalone TWRP Terminal use without a PC):
+     ```bash
+     ./scripts/twrp-luks-open.sh                  # Unlock & mount /data in TWRP
+     ./scripts/twrp-luks-open.sh --close          # Unmount & lock /data
+     ./scripts/twrp-luks-open.sh --change-key     # Change passphrase safely (keeps all data)
+     ./scripts/twrp-luks-open.sh --erase          # Destroy all LUKS2 keys (crypto-shred)
+     ./scripts/twrp-luks-open.sh --install-offline # Install /cache/a70-luks for TWRP without PC
+     ```
 
 ---
 

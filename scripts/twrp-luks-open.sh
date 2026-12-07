@@ -1,0 +1,230 @@
+#!/bin/bash
+set -euo pipefail
+
+# Manages a LUKS2-encrypted Galaxy A70 (a70q) userdata partition from TWRP via ADB.
+#
+# Usage:
+#   ./scripts/twrp-luks-open.sh                    # Unlock and mount /data
+#   ./scripts/twrp-luks-open.sh --close            # Unmount /data and close LUKS2 mapper
+#   ./scripts/twrp-luks-open.sh --change-key       # Safely change LUKS2 passphrase (keeps all data)
+#   ./scripts/twrp-luks-open.sh --erase            # Crypto-shred: erase ALL LUKS2 keys (IRREVERSIBLE!)
+#   ./scripts/twrp-luks-open.sh --install-offline  # Install standalone /cache/a70-luks (usable in TWRP without PC)
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+BUNDLE_DIR="$REPO_ROOT/build-halium11/unl0kr-bundle"
+USERDATA_DEV="/dev/block/bootdevice/by-name/userdata"
+MAPPER="ut_data"
+CS_CMD="/tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup"
+
+ensure_bundle() {
+  if [ ! -x "$BUNDLE_DIR/sbin/cryptsetup" ] || [ ! -x "$BUNDLE_DIR/lib/ld-musl-aarch64.so.1" ]; then
+    echo ">>> Fetching aarch64 cryptsetup bundle via Docker..."
+    mkdir -p "$BUNDLE_DIR"
+    docker run --rm -v "$BUNDLE_DIR:/out" alpine:edge sh -eu -c '
+      apk --arch aarch64 --root /out --initdb --no-scripts --allow-untrusted \
+        -X https://dl-cdn.alpinelinux.org/alpine/edge/main \
+        -X https://dl-cdn.alpinelinux.org/alpine/edge/community \
+        add cryptsetup
+      chmod -R a+rX /out/lib /out/usr/lib /out/sbin
+    '
+  fi
+}
+
+push_cryptsetup() {
+  ensure_bundle
+  adb shell "mkdir -p /tmp/cs /run/cryptsetup" < /dev/null
+  if ! adb shell "[ -x /tmp/cs/cryptsetup ] && [ -x /tmp/cs/lib/ld-musl-aarch64.so.1 ]" < /dev/null; then
+    adb push "$BUNDLE_DIR/lib" /tmp/cs/lib >/dev/null
+    adb push "$BUNDLE_DIR/usr/lib" /tmp/cs/usrlib >/dev/null
+    adb push "$BUNDLE_DIR/sbin/cryptsetup" /tmp/cs/cryptsetup >/dev/null
+    adb shell "chmod 755 /tmp/cs/lib/ld-musl-aarch64.so.1 /tmp/cs/cryptsetup" < /dev/null
+  fi
+}
+
+if ! adb devices | awk 'NR>1 && $2=="recovery" {found=1} END{exit !found}'; then
+  echo "ERROR: No device detected in TWRP recovery via ADB." >&2
+  exit 1
+fi
+
+case "${1:-}" in
+  --close)
+    push_cryptsetup
+    echo ">>> Unmounting /data and closing LUKS2 mapper '$MAPPER'..."
+    adb shell "sync; umount /tmp/r 2>/dev/null || true; umount /data 2>/dev/null || true; $CS_CMD luksClose --disable-locks $MAPPER 2>/dev/null || true; rm -rf /tmp/cs" < /dev/null
+    echo ">>> Closed cleanly."
+    exit 0
+    ;;
+
+  --change-key)
+    push_cryptsetup
+    if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
+      echo "ERROR: $USERDATA_DEV is not LUKS-encrypted." >&2
+      exit 1
+    fi
+    read -r -s -p "Current LUKS2 passphrase: " OLD_PASS
+    echo ""
+    read -r -s -p "New LUKS2 passphrase: " NEW_PASS1
+    echo ""
+    read -r -s -p "Confirm new LUKS2 passphrase: " NEW_PASS2
+    echo ""
+    if [ -z "$OLD_PASS" ] || [ -z "$NEW_PASS1" ] || [ "$NEW_PASS1" != "$NEW_PASS2" ]; then
+      echo "ERROR: Passphrases are empty or do not match." >&2
+      exit 1
+    fi
+    unset NEW_PASS2
+
+    # Write keys via temp files on host -> adb push (avoids adb shell stdin issues)
+    TMP_OLD="$(mktemp)"
+    TMP_NEW="$(mktemp)"
+    trap 'rm -f "$TMP_OLD" "$TMP_NEW"; adb shell "rm -f /tmp/k_old /tmp/k_new" < /dev/null 2>/dev/null || true' EXIT
+    chmod 600 "$TMP_OLD" "$TMP_NEW"
+    printf "%s" "$OLD_PASS" > "$TMP_OLD"
+    printf "%s" "$NEW_PASS1" > "$TMP_NEW"
+    unset OLD_PASS NEW_PASS1
+
+    adb push "$TMP_OLD" /tmp/k_old >/dev/null
+    adb push "$TMP_NEW" /tmp/k_new >/dev/null
+    rm -f "$TMP_OLD" "$TMP_NEW"
+
+    echo ">>> Verifying current passphrase..."
+    adb shell "chmod 600 /tmp/k_old /tmp/k_new && $CS_CMD luksOpen --test-passphrase --disable-locks --key-file /tmp/k_old $USERDATA_DEV" < /dev/null
+
+    echo ">>> Adding new passphrase keyslot (data untouched)..."
+    adb shell "$CS_CMD luksAddKey --disable-locks --key-file /tmp/k_old $USERDATA_DEV /tmp/k_new" < /dev/null
+
+    echo ">>> Verifying new passphrase before removing old keyslot..."
+    adb shell "$CS_CMD luksOpen --test-passphrase --disable-locks --key-file /tmp/k_new $USERDATA_DEV" < /dev/null
+
+    echo ">>> Removing old passphrase keyslot..."
+    adb shell "$CS_CMD luksRemoveKey --disable-locks $USERDATA_DEV /tmp/k_old && rm -f /tmp/k_old /tmp/k_new && sync" < /dev/null
+    echo ">>> Passphrase changed safely! All data preserved."
+    exit 0
+    ;;
+
+  --erase)
+    push_cryptsetup
+    if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
+      echo "ERROR: $USERDATA_DEV is not LUKS-encrypted." >&2
+      exit 1
+    fi
+    echo "========================================================================"
+    echo " DANGER: CRYPTO-SHRED (cryptsetup luksErase)"
+    echo " This IMMEDIATELY destroys ALL LUKS2 keyslots on $USERDATA_DEV."
+    echo " ALL data on /data will become PERMANENTLY UNRECOVERABLE!"
+    echo "========================================================================"
+    read -r -p "Type ERASE to permanently destroy all encryption keys: " confirm
+    if [ "$confirm" != "ERASE" ]; then
+      echo "Aborted."
+      exit 1
+    fi
+    adb shell "umount /tmp/r 2>/dev/null || true; umount /data 2>/dev/null || true; $CS_CMD luksClose --disable-locks $MAPPER 2>/dev/null || true; $CS_CMD luksErase --disable-locks -q $USERDATA_DEV && sync" < /dev/null
+    echo ">>> All LUKS2 keys permanently destroyed."
+    echo "    To reinstall unencrypted Ubuntu Touch, format Data in TWRP and run ./scripts/install-a70-halium11.sh --install"
+    exit 0
+    ;;
+
+  --install-offline)
+    ensure_bundle
+    echo ">>> Installing standalone /cache/a70-luks tool (usable in TWRP Terminal without a PC)..."
+    adb shell "mount /cache 2>/dev/null || true; rm -rf /cache/a70-luks-bin && mkdir -p /cache/a70-luks-bin" < /dev/null
+    adb push "$BUNDLE_DIR/lib" /cache/a70-luks-bin/lib >/dev/null
+    adb push "$BUNDLE_DIR/usr/lib" /cache/a70-luks-bin/usrlib >/dev/null
+    adb push "$BUNDLE_DIR/sbin/cryptsetup" /cache/a70-luks-bin/cryptsetup >/dev/null
+
+    TMP_SCRIPT="$(mktemp)"
+    cat > "$TMP_SCRIPT" << 'EOF'
+#!/sbin/sh
+set -eu
+DEV="/dev/block/bootdevice/by-name/userdata"
+MAPPER="ut_data"
+CS="/cache/a70-luks-bin/lib/ld-musl-aarch64.so.1 --library-path /cache/a70-luks-bin/lib:/cache/a70-luks-bin/usrlib /cache/a70-luks-bin/cryptsetup"
+mkdir -p /run/cryptsetup
+
+case "${1:-}" in
+  open)
+    $CS luksOpen --disable-locks "$DEV" "$MAPPER"
+    mkdir -p /data
+    mount -t ext4 "/dev/mapper/$MAPPER" /data
+    echo "Mounted encrypted /data."
+    ;;
+  close)
+    sync
+    umount /data 2>/dev/null || true
+    $CS luksClose --disable-locks "$MAPPER"
+    echo "Closed encrypted /data."
+    ;;
+  change-key)
+    echo "Changing LUKS2 passphrase (data is preserved)..."
+    $CS luksChangeKey --disable-locks "$DEV"
+    echo "Passphrase changed successfully."
+    ;;
+  erase)
+    echo "WARNING: This permanently destroys ALL LUKS2 keys!"
+    printf "Type ERASE to confirm: "
+    read -r ans
+    if [ "$ans" != "ERASE" ]; then echo "Aborted."; exit 1; fi
+    umount /data 2>/dev/null || true
+    $CS luksClose --disable-locks "$MAPPER" 2>/dev/null || true
+    $CS luksErase --disable-locks -q "$DEV"
+    sync
+    echo "All LUKS2 keys destroyed."
+    ;;
+  status)
+    $CS luksDump "$DEV"
+    ;;
+  *)
+    echo "Usage: /cache/a70-luks {open|close|change-key|erase|status}"
+    exit 1
+    ;;
+esac
+EOF
+    adb push "$TMP_SCRIPT" /cache/a70-luks >/dev/null
+    rm -f "$TMP_SCRIPT"
+    adb shell "chmod 755 /cache/a70-luks /cache/a70-luks-bin/lib/ld-musl-aarch64.so.1 /cache/a70-luks-bin/cryptsetup && sync" < /dev/null
+    echo ">>> Installed! In TWRP Terminal (no PC/USB needed), run:"
+    echo "      /cache/a70-luks change-key   # Change passphrase safely"
+    echo "      /cache/a70-luks open         # Unlock & mount /data"
+    echo "      /cache/a70-luks close        # Unmount & lock /data"
+    echo "      /cache/a70-luks erase        # Destroy all keys (crypto-shred)"
+    echo "      /cache/a70-luks status       # Inspect LUKS2 header"
+    exit 0
+    ;;
+
+  "")
+    ;;
+
+  *)
+    echo "Unknown option: $1 (use --close, --change-key, --erase, or --install-offline)" >&2
+    exit 1
+    ;;
+esac
+
+push_cryptsetup
+
+if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
+  echo ">>> $USERDATA_DEV is NOT LUKS-encrypted (normal unencrypted /data)."
+  exit 0
+fi
+
+if adb shell "[ -b /dev/mapper/$MAPPER ]" < /dev/null; then
+  echo ">>> /dev/mapper/$MAPPER is already open."
+else
+  read -r -s -p "Enter LUKS2 passphrase for Galaxy A70 userdata: " PASS
+  echo ""
+  if [ -z "$PASS" ]; then
+    echo "ERROR: Empty passphrase." >&2
+    exit 1
+  fi
+  TMP_K="$(mktemp)"
+  trap 'rm -f "$TMP_K"; adb shell "rm -f /tmp/k_open" < /dev/null 2>/dev/null || true' EXIT
+  chmod 600 "$TMP_K"
+  printf "%s" "$PASS" > "$TMP_K"
+  unset PASS
+  adb push "$TMP_K" /tmp/k_open >/dev/null
+  rm -f "$TMP_K"
+  adb shell "chmod 600 /tmp/k_open && $CS_CMD luksOpen --disable-locks --key-file /tmp/k_open $USERDATA_DEV $MAPPER; rm -f /tmp/k_open" < /dev/null
+fi
+
+adb shell "mkdir -p /data; mountpoint -q /data 2>/dev/null || mount -t ext4 /dev/mapper/$MAPPER /data; ls -lh /data/rootfs.img /data/android-rootfs.img 2>/dev/null || ls -la /data/" < /dev/null
+echo ">>> Encrypted /data is now unlocked and mounted at /data in TWRP!"
+echo "    When done, run: ./scripts/twrp-luks-open.sh --close  (before rebooting)"
