@@ -49,7 +49,7 @@ jobs:
           path: heimdall-linux-x86_64.tar.gz
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Install build dependencies
         run: brew install cmake pkg-config libusb
@@ -77,38 +77,48 @@ jobs:
           path: heimdall-macos-*.tar.gz
 
   build-windows:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     steps:
-      - name: Setup MSYS2 MinGW64
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: false
-          path-type: inherit
-          install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-libusb
+      - name: Install MinGW-w64 cross-compiler and tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-mingw-w64-x86-64-posix cmake pkg-config zip bzip2
+
+      - name: Build static libusb-1.0 for Windows x86_64
+        run: |
+          curl -fSL -o libusb.tar.bz2 https://github.com/libusb/libusb/releases/download/v1.0.27/libusb-1.0.27.tar.bz2
+          tar -xjf libusb.tar.bz2
+          mkdir -p mingw-sysroot
+          (
+            cd libusb-1.0.27
+            CC=x86_64-w64-mingw32-gcc-posix ./configure \
+              --host=x86_64-w64-mingw32 \
+              --prefix="$GITHUB_WORKSPACE/mingw-sysroot" \
+              --enable-static --disable-shared
+            make -j"$(nproc)" install
+          )
 
       - name: Clone Grimler Heimdall
-        shell: bash
         run: git clone --depth 1 --branch "${HEIMDALL_REF}" "${HEIMDALL_REPO}" heimdall-src
 
-      - name: Build static Heimdall CLI (Windows x86_64)
-        shell: msys2 {0}
+      - name: Cross-compile static Heimdall CLI (Windows x86_64)
+        env:
+          PKG_CONFIG_LIBDIR: ${{ github.workspace }}/mingw-sysroot/lib/pkgconfig
         run: |
-          cmake -S heimdall-src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDISABLE_FRONTEND=ON
+          cmake -S heimdall-src -B build \
+            -DCMAKE_SYSTEM_NAME=Windows \
+            -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix \
+            -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDISABLE_FRONTEND=ON
           cmake --build build -j"$(nproc)"
-          ./build/bin/heimdall.exe version
+          file build/bin/heimdall.exe
 
       - name: Package artifact
-        shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/heimdall-windows-x86_64 | Out-Null
-          Copy-Item build/bin/heimdall.exe, heimdall-src/LICENSE -Destination dist/heimdall-windows-x86_64/
-          Compress-Archive -Path dist/heimdall-windows-x86_64 -DestinationPath heimdall-windows-x86_64.zip -Force
+          mkdir -p dist/heimdall-windows-x86_64
+          cp build/bin/heimdall.exe heimdall-src/LICENSE dist/heimdall-windows-x86_64/
+          (cd dist && zip -r ../heimdall-windows-x86_64.zip heimdall-windows-x86_64)
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
