@@ -323,6 +323,10 @@ do_install() {
 
   prepare_vendor_overrides_from_phone
 
+  if [ ! -f "$H11_BUILD/audio.hidl_compat_v3.default.so" ]; then
+    "$REPO_ROOT/scripts/build-audio-hidl-compat.sh" "$H11_BUILD"
+  fi
+
   if [ ! -f "$ROOTFS_IMG" ]; then
     echo ">>> Downloading & building Ubuntu Touch ${RELEASE} rootfs.img with all A70 Halium 11 overlays..."
     if [ "$(uname -s)" = "Linux" ] && command -v fakeroot >/dev/null 2>&1 && [ -x /sbin/mke2fs ]; then

@@ -464,6 +464,10 @@ fi
 
 /work/scripts/patch-initrd-luks.sh /work/build-halium11 '$kbLayout'
 
+if [ ! -f /work/build-halium11/audio.hidl_compat_v3.default.so ]; then
+  /work/scripts/build-audio-hidl-compat.sh /work/build-halium11
+fi
+
 if [ ! -f /work/build-$Release/rootfs.img ]; then
   /work/scripts/build-rootfs-halium11.sh '$Release'
 fi

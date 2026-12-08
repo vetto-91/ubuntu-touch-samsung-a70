@@ -74,17 +74,18 @@ echo ">>> Installing Halium 11 Cellular (ofono binder.conf)..."
 mkdir -p "$ROOTFS_DIR/etc/ofono"
 install -m 0644 "$REPO_ROOT/overlay/halium11/binder.conf" "$ROOTFS_DIR/etc/ofono/binder.conf"
 
-echo ">>> Installing Halium 11 Audio (hidl_compat service + PulseAudio touch.pa)..."
-mkdir -p "$ROOTFS_DIR/etc/systemd/system/multi-user.target.wants"
+echo ">>> Installing Halium 11 Audio (audio.hidl_compat_v3 wrapper + hidl_compat service)..."
+mkdir -p "$ROOTFS_DIR/etc/systemd/system/multi-user.target.wants" "$ROOTFS_DIR/usr/lib/a70-audio"
+if [ -f "$H11_BUILD/audio.hidl_compat_v3.default.so" ]; then
+  install -m 0755 "$H11_BUILD/audio.hidl_compat_v3.default.so" \
+    "$ROOTFS_DIR/usr/lib/a70-audio/audio.hidl_compat_v3.default.so"
+else
+  echo "WARNING: $H11_BUILD/audio.hidl_compat_v3.default.so not found (run scripts/build-audio-hidl-compat.sh first)!" >&2
+fi
 install -m 0644 "$REPO_ROOT/overlay/halium11/a70-audio-hidl-compat.service" \
   "$ROOTFS_DIR/etc/systemd/system/a70-audio-hidl-compat.service"
 ln -sf /etc/systemd/system/a70-audio-hidl-compat.service \
   "$ROOTFS_DIR/etc/systemd/system/multi-user.target.wants/a70-audio-hidl-compat.service"
-
-if [ -f "$ROOTFS_DIR/etc/pulse/touch.pa" ] && ! grep -q "use_legacy_stream_set_parameters=true" "$ROOTFS_DIR/etc/pulse/touch.pa"; then
-  sed -i 's|load-module module-droid-discover|load-module module-droid-discover use_legacy_stream_set_parameters=true|' \
-    "$ROOTFS_DIR/etc/pulse/touch.pa"
-fi
 
 echo ">>> Installing Halium 11 LXC Android overrides..."
 mkdir -p "$ROOTFS_DIR/var/lib/lxc/android/overrides"

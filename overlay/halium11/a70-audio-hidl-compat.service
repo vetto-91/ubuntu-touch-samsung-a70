@@ -1,12 +1,12 @@
 [Unit]
-Description=Bind-mount Halium 11 audio.hidl_compat.default.so over 64-bit stub
+Description=Bind-mount Halium 11 audio.hidl_compat_v3.default.so over 64-bit stub
 After=mount-android-partitions.service
 Before=display-manager.service user@32011.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/mount --bind /android/system/lib64/hw/audio.hidl_compat.default.so /vendor/lib64/hw/audio.primary.default.so
+ExecStart=/bin/mount --bind /usr/lib/a70-audio/audio.hidl_compat_v3.default.so /vendor/lib64/hw/audio.primary.default.so
 
 [Install]
 WantedBy=multi-user.target

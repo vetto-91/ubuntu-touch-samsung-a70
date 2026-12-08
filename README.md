@@ -16,7 +16,7 @@ This repository contains:
     - Lomiri UI + Display + Touchscreen (no touch-freeze bug; top bar shifted below the Infinity-U teardrop notch & rounded corners in portrait mode via `overlay/usr/share/lomiri/`)
     - Wi-Fi (`wlan0`/`swlan0`)
     - Bluetooth 5.0 (`bluebinder` + `hci0` via `CONFIG_BT_HCIVHCI=y`)
-    - Full Audio (speaker, volume keys, ringtones, Music app, video playback via 32-bit `vendor.audio-hal` + `audio.hidl_compat.default.so` + `use_legacy_stream_set_parameters=true`)
+    - Full Audio (speaker, 3.5 mm headphones + mic, earpiece for calls, Bluetooth A2DP, volume keys, ringtones, Music app, video playback via 32-bit `vendor.audio-hal` + `audio.hidl_compat_v3.default.so` v3.0 `create_audio_patch` / `release_audio_patch` wrapper)
     - Front & Rear Cameras (photos, video recording with audio, and playback)
     - Cellular / SIM / RIL (`android.hardware.radio@1.4` via `OfonoPlugin: binder` + `overlay/halium11/binder.conf`, auto-APN provisioning, 4G LTE mobile data)
     - GPS / GNSS (`android.hardware.gnss@2.1-service-qti` in standalone offline mode via `scripts/patch-gps-conf.sh` + LXC `gps.conf` override)
@@ -47,9 +47,10 @@ This repository contains:
    - `init/initramfs.c`: forced `do_skip_initramfs = 0` so Samsung's stock Android 11 bootloader (`skip_initramfs`) does not bypass the Halium initrd.
    - **UBports AppArmor 4.14 backport** ([patches/kernel-halium11/0002-sm6150-apparmor-4.14-backport.patch](patches/kernel-halium11/0002-sm6150-apparmor-4.14-backport.patch)): adds `af_unix.c`, `net.c`, and `apparmor_socket_getpeersec_stream` (`SO_PEERSEC`), required by D-Bus `GetConnectionAppArmorSecurityContext` for `media-hub` (ringtones, music, video) and `camera-app`.
    - Kernel config ([scripts/build-kernel-halium11-docker.sh](scripts/build-kernel-halium11-docker.sh)): enabled `CONFIG_ANDROID_BINDERFS=y`, `CONFIG_BT_HCIVHCI=y` (required by `bluebinder` for `/dev/vhci`), `CONFIG_BT_RFCOMM=y`, `CONFIG_USB_CONFIGFS_RNDIS=y`, `CONFIG_USB_CONFIGFS_ECM=y`, `CONFIG_POSIX_MQUEUE=y`, `CONFIG_CRYPTO_USER_API_HASH=y`, namespaces, cgroups (`CGROUP_PIDS`, `CGROUP_BPF`), `FANOTIFY`, `OVERLAY_FS`, `SQUASHFS`, and AppArmor as default LSM.
-5. **Audio (32-bit Samsung Audio HAL bridge)**:
+5. **Audio (32-bit Samsung Audio HAL 6.0 bridge with API v3.0 `create_audio_patch`)**:
    - Samsung stock Android 11 ships `audio.primary.sm6150.so` as **32-bit only** (`/vendor/lib/hw/`), while `/vendor/lib64/hw/audio.primary.default.so` is a stub.
-   - Re-enable `vendor.audio-hal` via [overlay/halium11/init.disabled.rc](overlay/halium11/init.disabled.rc), bind-mount `/android/system/lib64/hw/audio.hidl_compat.default.so` over `/vendor/lib64/hw/audio.primary.default.so` via [overlay/halium11/a70-audio-hidl-compat.service](overlay/halium11/a70-audio-hidl-compat.service), and pass `use_legacy_stream_set_parameters=true` to `module-droid-discover` in `/etc/pulse/touch.pa`.
+   - Halium 11 GSI's `audio.hidl_compat.default.so` only exposes `AUDIO_DEVICE_API_VERSION_2_0` without `create_audio_patch` / `release_audio_patch`, causing Android 11 Audio HAL 6.0 to ignore legacy `routing=` parameters and keep all output stuck on the speaker.
+   - Re-enable `vendor.audio-hal` via [overlay/halium11/init.disabled.rc](overlay/halium11/init.disabled.rc), compile the lightweight Bionic v3.0 proxy wrapper [scripts/audio-hidl-compat-v3.c](scripts/audio-hidl-compat-v3.c) ([scripts/build-audio-hidl-compat.sh](scripts/build-audio-hidl-compat.sh)) wiring `create_audio_patch` / `release_audio_patch` directly to `DeviceHalInterface`, and bind-mount `/usr/lib/a70-audio/audio.hidl_compat_v3.default.so` over `/vendor/lib64/hw/audio.primary.default.so` via [overlay/halium11/a70-audio-hidl-compat.service](overlay/halium11/a70-audio-hidl-compat.service). This enables native routing for **speaker, 3.5 mm headphones + mic, earpiece (calls), and Bluetooth A2DP**.
 2. **Initramfs `init=/sbin/init` override** ([scripts/patch-initrd.sh](scripts/patch-initrd.sh)):
    - Samsung's bootloader appends `init=/init`, which would invoke UBports' `jumpercable` script instead of `systemd`. Forcing `init=/sbin/init` boots `systemd` cleanly.
 3. **LXC Android container overrides** ([overlay/halium11/lxc-android-config.append](overlay/halium11/lxc-android-config.append)):
