@@ -437,7 +437,7 @@ function Invoke-Install {
     & docker run --rm -v "${RepoRoot}:/work" -w /work ubuntu:24.04 bash -euo pipefail -c @"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates cpio curl e2fsprogs fakeroot gcc-aarch64-linux-gnu git gzip libc6-dev-arm64-cross python3 tar xz-utils
+apt-get install -y -qq --no-install-recommends ca-certificates cpio curl e2fsprogs fakeroot gcc-aarch64-linux-gnu git gzip libc6-dev-arm64-cross libglib2.0-bin python3 tar xz-utils
 
 if [ ! -f /work/build-halium11/android-rootfs.img ]; then
   if [ ! -f /work/build-halium11/halium11_arm64.tar.xz ]; then

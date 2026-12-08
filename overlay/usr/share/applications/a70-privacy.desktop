@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Privacy Switches
+Comment=Global Microphone and Camera Kill-Switches
+Exec=qmlscene /usr/share/a70-privacy/PrivacyApp.qml
+Icon=security-high
+Terminal=false
+Type=Application
+Categories=System;Settings;
+X-Lomiri-Touch=true

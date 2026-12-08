@@ -70,6 +70,18 @@ echo ">>> Applying Galaxy A70 (a70q) /etc and /usr overlays..."
 cp -a "$REPO_ROOT/overlay/etc/." "$ROOTFS_DIR/etc/"
 cp -a "$REPO_ROOT/overlay/usr/." "$ROOTFS_DIR/usr/"
 
+echo ">>> Configuring Global Privacy Switches (Mic & Camera GSettings + user daemon)..."
+chmod 0440 "$ROOTFS_DIR/etc/sudoers.d/a70-privacy"
+chmod 0755 "$ROOTFS_DIR/usr/local/bin/a70-privacy-camera-ctl" \
+           "$ROOTFS_DIR/usr/local/bin/a70-privacy-daemon" \
+           "$ROOTFS_DIR/usr/local/bin/a70-privacy-toggle"
+mkdir -p "$ROOTFS_DIR/etc/systemd/user/default.target.wants"
+ln -sf /usr/lib/systemd/user/a70-privacy-daemon.service \
+  "$ROOTFS_DIR/etc/systemd/user/default.target.wants/a70-privacy-daemon.service"
+if command -v glib-compile-schemas >/dev/null 2>&1; then
+  glib-compile-schemas "$ROOTFS_DIR/usr/share/glib-2.0/schemas"
+fi
+
 echo ">>> Installing Halium 11 Cellular (ofono binder.conf)..."
 mkdir -p "$ROOTFS_DIR/etc/ofono"
 install -m 0644 "$REPO_ROOT/overlay/halium11/binder.conf" "$ROOTFS_DIR/etc/ofono/binder.conf"

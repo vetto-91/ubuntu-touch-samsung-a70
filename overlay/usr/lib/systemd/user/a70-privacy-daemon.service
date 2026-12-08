@@ -1,0 +1,12 @@
+[Unit]
+Description=Galaxy A70 Global Privacy Switches Daemon (Mic & Camera)
+After=pulseaudio.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/a70-privacy-daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

@@ -18,6 +18,7 @@
 import QtQuick 2.15
 import Lomiri.Components 1.3
 import Lomiri.Gestures 0.1
+import GSettings 1.0
 import "../Components"
 import "Indicators"
 
@@ -133,6 +134,101 @@ Showable {
             visible: content.visible
         }
 
+        // Global Privacy Quick Settings bar (synchronized with Privacy Switches app via GSettings)
+        GSettings {
+            id: privacySettings
+            schema.id: "com.a70q.privacy"
+        }
+
+        Item {
+            id: privacyBar
+            objectName: "a70PrivacyQuickBar"
+            anchors {
+                left: parent.left
+                right: parent.right
+                top: parent.top
+            }
+            height: units.gu(5.5)
+            visible: root.unitProgress > 0
+
+            Row {
+                anchors {
+                    fill: parent
+                    leftMargin: units.gu(1.5)
+                    rightMargin: units.gu(1.5)
+                    topMargin: units.gu(0.75)
+                    bottomMargin: units.gu(0.75)
+                }
+                spacing: units.gu(1.2)
+
+                Rectangle {
+                    width: (parent.width - parent.spacing) / 2
+                    height: parent.height
+                    radius: units.gu(0.9)
+                    color: privacySettings.micEnabled ? "#1F3B2E" : "#4A1E22"
+                    border.width: units.dp(1)
+                    border.color: privacySettings.micEnabled ? "#2E8B57" : "#D9534F"
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: units.gu(0.8)
+                        Icon {
+                            width: units.gu(2.2)
+                            height: units.gu(2.2)
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: privacySettings.micEnabled ? "audio-input-microphone-symbolic" : "audio-input-microphone-muted-symbolic"
+                            color: privacySettings.micEnabled ? "#4CD964" : "#FF5A5F"
+                        }
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: privacySettings.micEnabled ? "Mic: ON" : "Mic: OFF"
+                            textSize: Label.Small
+                            font.bold: true
+                            color: "#FFFFFF"
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: privacySettings.micEnabled = !privacySettings.micEnabled
+                    }
+                }
+
+                Rectangle {
+                    width: (parent.width - parent.spacing) / 2
+                    height: parent.height
+                    radius: units.gu(0.9)
+                    color: privacySettings.cameraEnabled ? "#1F3B2E" : "#4A1E22"
+                    border.width: units.dp(1)
+                    border.color: privacySettings.cameraEnabled ? "#2E8B57" : "#D9534F"
+
+                    Row {
+                        anchors.centerIn: parent
+                        spacing: units.gu(0.8)
+                        Icon {
+                            width: units.gu(2.2)
+                            height: units.gu(2.2)
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: privacySettings.cameraEnabled ? "camera-app-symbolic" : "close"
+                            color: privacySettings.cameraEnabled ? "#4CD964" : "#FF5A5F"
+                        }
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: privacySettings.cameraEnabled ? "Cam: ON" : "Cam: OFF"
+                            textSize: Label.Small
+                            font.bold: true
+                            color: "#FFFFFF"
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: privacySettings.cameraEnabled = !privacySettings.cameraEnabled
+                    }
+                }
+            }
+        }
+
         MenuContent {
             id: content
             objectName: "menuContent"
@@ -140,9 +236,9 @@ Showable {
             anchors {
                 left: parent.left
                 right: parent.right
-                top: parent.top
+                top: privacyBar.bottom
             }
-            height: openedHeight - bar.height - topCutoutHeight - handle.height
+            height: openedHeight - bar.height - topCutoutHeight - handle.height - privacyBar.height
             model: root.model
             visible: root.unitProgress > 0
             currentMenuIndex: bar.currentItemIndex

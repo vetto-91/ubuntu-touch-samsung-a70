@@ -41,6 +41,6 @@ docker run --rm \
   bash -euo pipefail -c "
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl e2fsprogs fakeroot gzip tar
+apt-get install -y -qq --no-install-recommends ca-certificates curl e2fsprogs fakeroot gzip libglib2.0-bin tar
 /work/scripts/build-rootfs-halium11.sh '$RELEASE'
 "

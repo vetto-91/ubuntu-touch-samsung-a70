@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="com.a70q.privacy" path="/com/a70q/privacy/">
+    <key name="mic-enabled" type="b">
+      <default>true</default>
+      <summary>Global Microphone Switch</summary>
+      <description>When false, mutes the hardware microphone (source.primary-in) globally.</description>
+    </key>
+    <key name="camera-enabled" type="b">
+      <default>true</default>
+      <summary>Global Camera Switch</summary>
+      <description>When false, stops Android camera HAL services inside LXC globally.</description>
+    </key>
+  </schema>
+</schemalist>

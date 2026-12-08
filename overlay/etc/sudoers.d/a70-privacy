@@ -1,0 +1,1 @@
+phablet ALL=(root) NOPASSWD: /usr/local/bin/a70-privacy-camera-ctl on, /usr/local/bin/a70-privacy-camera-ctl off

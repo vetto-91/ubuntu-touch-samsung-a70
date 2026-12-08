@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+SCHEMA="com.a70q.privacy"
+
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 <command> [on|off|toggle]
+
+Controls the global Microphone and Camera privacy switches (synchronized with
+Lomiri Quick Settings and the Privacy Switches app).
+
+Commands:
+  status                 Show current mic & camera switch states.
+  mic [on|off|toggle]    Enable, disable, or toggle global microphone access.
+  camera [on|off|toggle] Enable, disable, or toggle global camera access.
+EOF
+    exit 0
+    ;;
+  status|"")
+    mic="$(gsettings get "$SCHEMA" mic-enabled)"
+    cam="$(gsettings get "$SCHEMA" camera-enabled)"
+    echo "mic:    $([ "$mic" = "true" ] && echo ON || echo OFF)"
+    echo "camera: $([ "$cam" = "true" ] && echo ON || echo OFF)"
+    ;;
+  mic|camera)
+    key="$1-enabled"
+    action="${2:-toggle}"
+    case "$action" in
+      on|true|1)   gsettings set "$SCHEMA" "$key" true ;;
+      off|false|0) gsettings set "$SCHEMA" "$key" false ;;
+      toggle)
+        cur="$(gsettings get "$SCHEMA" "$key")"
+        if [ "$cur" = "true" ]; then
+          gsettings set "$SCHEMA" "$key" false
+        else
+          gsettings set "$SCHEMA" "$key" true
+        fi
+        ;;
+      *) echo "Usage: $0 $1 {on|off|toggle}" >&2; exit 1 ;;
+    esac
+    ;;
+  *)
+    echo "Unknown command: $1 (use --help)" >&2
+    exit 1
+    ;;
+esac

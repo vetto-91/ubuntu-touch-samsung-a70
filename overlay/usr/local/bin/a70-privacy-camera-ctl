@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+
+# Root-only helper invoked via sudoers.d by a70-privacy-daemon.
+# Accepts strictly "on" or "off".
+case "${1:-}" in
+  off)
+    lxc-attach -n android -- stop camera_service 2>/dev/null || true
+    lxc-attach -n android -- stop sec-camera-provider-4-0 2>/dev/null || true
+    sleep 0.3
+    lxc-attach -n android -- pkill -9 -f "/system/bin/camera_service" 2>/dev/null || true
+    lxc-attach -n android -- pkill -9 -f "camera.provider@4.0-service" 2>/dev/null || true
+    ;;
+  on)
+    # Clear any stuck 'stopping' state before starting
+    lxc-attach -n android -- pkill -9 -f "/system/bin/camera_service" 2>/dev/null || true
+    lxc-attach -n android -- pkill -9 -f "camera.provider@4.0-service" 2>/dev/null || true
+    sleep 0.3
+    lxc-attach -n android -- start sec-camera-provider-4-0 2>/dev/null || true
+    lxc-attach -n android -- start camera_service 2>/dev/null || true
+    ;;
+  *)
+    echo "Usage: $0 {on|off}" >&2
+    exit 1
+    ;;
+esac
