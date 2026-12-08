@@ -26,6 +26,7 @@ This repository contains:
     - Vibration, Sensors / Screen rotation, Battery & Charging
   - **Known limitations**:
     - Under-display optical fingerprint sensor (`ISecBiometricsFingerprint@2.1`) is proprietary and not supported by Lomiri/`biometryd`.
+    - **Bluetooth HFP microphone**: Bluetooth A2DP playback works, but microphones on modern HFP-only Bluetooth earbuds are not supported on Ubuntu Touch 24.04-1.x (upstream PulseAudio 16.1 lacks native HFP AG and UBports disables `oFono`'s `hfp_bluez5` plugin). Use a wired 3.5 mm headset (stereo output + mic both work natively).
     - **Factory reset with TWRP**: *Settings → Reset → Erase all data* reboots into recovery expecting UBports recovery (`ubuntu_command`), so TWRP ignores it. To factory-reset cleanly from TWRP **without** deleting Ubuntu Touch, remove only `/data/user-data`, `/data/system-data`, and `/data/android-data` (keep `/data/rootfs.img` and `/data/android-rootfs.img`).
 - **Halium 9 port (Legacy)**: Based on the original Halium 9 port by `@ataberkozen` (`MacTavishAO` / [ubports-a70q](https://github.com/ubports-a70q)).
 
