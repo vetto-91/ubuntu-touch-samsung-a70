@@ -7,6 +7,29 @@ set -euo pipefail
 # Usage:
 #   ./scripts/patch-gps-conf.sh <in-vendor-gps.conf> <out-gps.conf>
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 <in-vendor-gps.conf> <out-gps.conf>
+
+Patches stock Samsung Android 11 /vendor/etc/gps.conf for standalone offline
+GNSS under Halium 11 (Ubuntu Touch 24.04) without SUPL/NFW Android dependencies.
+
+Arguments:
+  in-vendor-gps.conf  Path to stock /vendor/etc/gps.conf pulled from the phone.
+  out-gps.conf        Output path for the patched gps.conf.
+
+Options:
+  -h, --help          Show this help message and exit.
+
+When to use:
+  - Normally invoked automatically by install-a70-halium11.sh.
+  - Run manually when building build-halium11/gps.conf.patched for a custom rootfs.
+EOF
+    exit 0
+    ;;
+esac
+
 if [ "$#" -ne 2 ]; then
   echo "Usage: $0 <in-vendor-gps.conf> <out-gps.conf>" >&2
   exit 1

@@ -13,6 +13,31 @@ set -euo pipefail
 # Example:
 #   ./scripts/patch-initrd-luks.sh build-halium11 it
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 [OUT_DIR] [KEYBOARD_LAYOUT]
+
+Builds a Halium 11 initrd (initrd-24.04-luks.img) with LUKS2 full-disk
+encryption unlock via unl0kr (on-screen touch keyboard) + drm-prime
+(Qualcomm sm6150 DSI CRTC primer) + cryptsetup.
+
+Arguments:
+  OUT_DIR          Output/cache directory (default: build-halium11).
+  KEYBOARD_LAYOUT  unl0kr touch keyboard layout (default: it; e.g. it, us, de, fr).
+
+Options:
+  -h, --help       Show this help message and exit.
+
+When to use:
+  - Normally invoked automatically by install-a70-halium11.sh / encrypt-userdata-twrp.sh.
+  - Run manually if you want to rebuild initrd-24.04-luks.img with a different
+    keyboard layout or customize unl0kr before repacking boot.img.
+EOF
+    exit 0
+    ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${1:-$REPO_ROOT/build-halium11}"
 KB_LAYOUT="${2:-it}"

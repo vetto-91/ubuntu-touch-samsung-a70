@@ -11,6 +11,30 @@ set -euo pipefail
 #   halium-boot-24.04-patched.img
 #   rootfs.img
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 [BUILD_DIR] [BOOT_IMG]
+
+LEGACY (Halium 9) flash helper: flashes Halium 9 vendor/dtbo/boot/android-rootfs
+and rootfs.img onto a Galaxy A70 (a70q) in TWRP via ADB.
+
+Arguments:
+  BUILD_DIR   Directory containing Halium 9 artifacts (default: build-24.04).
+  BOOT_IMG    Path to patched boot image (default: <BUILD_DIR>/halium-boot-24.04-patched.img).
+
+Options:
+  -h, --help  Show this help message and exit.
+
+When to use:
+  - ONLY for legacy Halium 9 / Android 9 vendor setups.
+  - For Halium 11 (recommended, Android 11 stock vendor), use:
+      ./scripts/install-a70-halium11.sh --help
+EOF
+    exit 0
+    ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD="${1:-$REPO_ROOT/build-24.04}"
 BOOT_IMG="${2:-$BUILD/halium-boot-24.04-patched.img}"

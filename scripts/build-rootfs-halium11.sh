@@ -12,6 +12,34 @@ set -euo pipefail
 # Usage:
 #   fakeroot ./scripts/build-rootfs-halium11.sh [24.04-1.x|24.04-2.x]
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 [RELEASE]
+
+Builds a ready-to-flash Ubuntu Touch ext4 rootfs.img for Samsung Galaxy A70
+(SM-A705FN / a70q) on Halium 11 + Linux 4.14.190 using fakeroot + mke2fs
+(no root/sudo required).
+
+Arguments:
+  RELEASE     UBports rootfs channel (default: 24.04-1.x; tested/recommended).
+
+Options:
+  -h, --help  Show this help message and exit.
+
+Prerequisites in build-halium11/:
+  - vndservicemanager.patched  (from scripts/patch-vndservicemanager.py)
+  - gps.conf.patched           (from scripts/patch-gps-conf.sh)
+
+When to use:
+  - Normally invoked automatically by install-a70-halium11.sh.
+  - Run manually on Linux to rebuild build-<RELEASE>/rootfs.img after editing overlay/.
+  - On macOS/Windows (or without host fakeroot/mke2fs), use build-rootfs-halium11-docker.sh.
+EOF
+    exit 0
+    ;;
+esac
+
 if [ "$(id -u)" -ne 0 ]; then
   exec fakeroot -- "$0" "$@"
 fi

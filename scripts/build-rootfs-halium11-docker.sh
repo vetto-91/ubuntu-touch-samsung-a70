@@ -8,6 +8,29 @@ set -euo pipefail
 # Usage:
 #   ./scripts/build-rootfs-halium11-docker.sh [24.04-1.x]
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 [RELEASE]
+
+Cross-platform Docker wrapper around scripts/build-rootfs-halium11.sh.
+Builds build-<RELEASE>/rootfs.img inside an ubuntu:24.04 container without
+needing fakeroot or e2fsprogs installed on the host.
+
+Arguments:
+  RELEASE     UBports rootfs channel (default: 24.04-1.x).
+
+Options:
+  -h, --help  Show this help message and exit.
+
+When to use:
+  - On macOS, Windows (WSL/Docker), or any Linux host without fakeroot/mke2fs,
+    to rebuild rootfs.img manually.
+EOF
+    exit 0
+    ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RELEASE="${1:-24.04-1.x}"
 

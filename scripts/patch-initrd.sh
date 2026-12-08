@@ -5,6 +5,29 @@ set -euo pipefail
 # so the Samsung A70 bootloader's appended `init=/init` does not trigger
 # UBports' initramfs-less jumpercable script on Ubuntu Touch 24.04.
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 [OUT_DIR]
+
+Downloads the Halium dynparts arm64 initrd and patches /init to force
+init=/sbin/init (preventing Samsung's bootloader 'init=/init' from triggering
+UBports' initramfs-less jumpercable script on Ubuntu Touch 24.04).
+
+Arguments:
+  OUT_DIR     Output directory for initrd-24.04-fixed.img (default: build-24.04).
+
+Options:
+  -h, --help  Show this help message and exit.
+
+When to use:
+  - Normally invoked automatically by install-a70-halium11.sh / patch-initrd-luks.sh.
+  - Run manually when rebuilding the base (non-LUKS) Halium initrd.
+EOF
+    exit 0
+    ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT_DIR="${1:-$REPO_ROOT/build-24.04}"
 RAMDISK_URL="https://github.com/halium/initramfs-tools-halium/releases/download/dynparts/initrd.img-touch-arm64"

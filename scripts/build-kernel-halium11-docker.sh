@@ -8,6 +8,30 @@ set -euo pipefail
 # Usage:
 #   ./scripts/build-kernel-halium11-docker.sh
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0
+
+Reproducible Docker build (ubuntu:20.04) for the patched Samsung Galaxy A70
+(a70q / sm6150) Halium 11 kernel (LineageOS lineage-21, Linux 4.14.190)
+targeting Ubuntu Touch 24.04.
+
+Options:
+  -h, --help  Show this help message and exit.
+
+Output:
+  build-halium11/kernel-out/arch/arm64/boot/Image.gz-dtb
+
+When to use:
+  - Normally invoked automatically by install-a70-halium11.sh on first build.
+  - Run manually if you modified patches/kernel-halium11/ and want to recompile
+    the kernel without re-running the full installer.
+EOF
+    exit 0
+    ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KERNEL_DIR="$REPO_ROOT/build-halium11/kernel-sm6150"
 PATCH_DIR="$REPO_ROOT/patches/kernel-halium11"

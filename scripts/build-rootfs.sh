@@ -7,6 +7,29 @@ set -euo pipefail
 # Usage:
 #   fakeroot ./scripts/build-rootfs.sh [24.04-2.x|24.04-1.x]
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0 [RELEASE]
+
+LEGACY (Halium 9) ext4 rootfs.img builder for Samsung Galaxy A70 (a70q) using
+fakeroot + mke2fs (no root/sudo required).
+
+Arguments:
+  RELEASE     UBports rootfs channel (default: 24.04-2.x).
+
+Options:
+  -h, --help  Show this help message and exit.
+
+When to use:
+  - ONLY for legacy Halium 9 builds.
+  - For Halium 11 (recommended, 24.04-1.x), use:
+      ./scripts/build-rootfs-halium11.sh --help
+EOF
+    exit 0
+    ;;
+esac
+
 if [ "$(id -u)" -ne 0 ]; then
   exec fakeroot -- "$0" "$@"
 fi

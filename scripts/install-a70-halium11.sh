@@ -24,6 +24,34 @@ DTBO_DEV="/dev/block/bootdevice/by-name/dtbo"
 USERDATA_DEV="/dev/block/bootdevice/by-name/userdata"
 LUKS_MAPPER="ut_data"
 
+print_help() {
+  cat <<EOF
+Usage: $0 [OPTION]
+
+All-in-one installer & safe factory-reset tool for Ubuntu Touch ${RELEASE}
+(Halium 11 + Linux 4.14.190) on Samsung Galaxy A70 (SM-A705FN / a70q).
+
+Options:
+  (no args)        Open the interactive menu.
+  --install        Full install / reinstall of Ubuntu Touch ${RELEASE} via TWRP.
+                   Builds/reuses kernel, LUKS2 unl0kr initrd, and rootfs.img,
+                   pre-encrypts userdata with LUKS2 (silent boot or random 10-char
+                   passphrase), installs /cache/a70-luks offline tool, and reboots.
+  --wipe           Safe factory reset (deletes only user/app/system/android data
+                   and keeps rootfs.img, android-rootfs.img, and encryption intact).
+                   Supports both LUKS2-encrypted and legacy unencrypted installs.
+  --get-heimdall   Download prebuilt Grimler/Heimdall CLI into build-tools/
+                   (used to flash TWRP from Download Mode).
+  --guide          Show prerequisites, Bootloader Unlock, Developer Mode & TWRP guide.
+  -h, --help       Show this help message and exit.
+
+When to use:
+  - First-time install or clean reinstall:  $0 --install
+  - Reset user data without reinstalling:   $0 --wipe
+  - Manage LUKS2 keys later (no data loss): ./scripts/twrp-luks-open.sh --help
+EOF
+}
+
 print_guide() {
   cat <<'EOF'
 ========================================================================
@@ -522,8 +550,11 @@ case "${1:-}" in
   --get-heimdall)
     do_get_heimdall
     ;;
-  --guide|--help|-h)
+  --guide)
     print_guide
+    ;;
+  --help|-h)
+    print_help
     ;;
   "")
     echo "================================================================"

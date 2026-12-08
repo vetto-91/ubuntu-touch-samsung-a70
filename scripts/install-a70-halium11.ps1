@@ -333,8 +333,23 @@ case "${1:-}" in
   status)
     $CS luksDump "$DEV"
     ;;
+  -h|--help|help)
+    cat << 'HELP'
+Usage: /cache/a70-luks <command>
+
+Offline TWRP LUKS2 manager for Samsung Galaxy A70 (no PC required):
+  open                Unlock LUKS2 userdata and mount /data
+  close               Sync, unmount /data, and close LUKS2 mapper
+  enable-encryption   Set a boot passphrase in-place (ZERO data loss)
+  disable-encryption  Remove boot passphrase / silent boot (ZERO data loss)
+  change-key          Change LUKS2 passphrase safely (ZERO data loss)
+  factory-reset       Wipe user/app data only (keeps OS & encryption)
+  erase               Destroy all LUKS2 keys + header (IRREVERSIBLE!)
+  status              Inspect LUKS2 header (cryptsetup luksDump)
+HELP
+    ;;
   *)
-    echo "Usage: /cache/a70-luks {open|close|enable-encryption|disable-encryption|change-key|factory-reset|erase|status}"
+    echo "Usage: /cache/a70-luks {open|close|enable-encryption|disable-encryption|change-key|factory-reset|erase|status|--help}"
     exit 1
     ;;
 esac

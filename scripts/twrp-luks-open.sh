@@ -20,6 +20,46 @@ MAPPER="ut_data"
 DEFAULT_OPEN_KEY="a70q-unlocked"
 CS_CMD="/tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup"
 
+print_help() {
+  cat <<EOF
+Usage: $0 [OPTION]
+
+Manages a LUKS2-encrypted Samsung Galaxy A70 (a70q) userdata partition from
+TWRP recovery via ADB (auto-detects Ubuntu Touch / Android / TWRP).
+
+Options:
+  (no args)             Unlock LUKS2 userdata (auto-opens transparent key if no
+                        passphrase is set) and mount /data in TWRP for maintenance.
+  --close               Sync, unmount /data, and cleanly close the LUKS2 mapper.
+                        Always run this after opening /data before rebooting.
+  --enable-encryption   Upgrade a pre-encrypted (transparent) volume to a secret
+                        boot passphrase (Argon2id) with ZERO data loss.
+  --disable-encryption  Remove the boot passphrase and return to silent transparent
+                        boot with ZERO data loss.
+  --change-key          Change the current LUKS2 passphrase safely (verifies new
+                        key before removing old one; ZERO data loss).
+  --factory-reset       Safe factory reset: deletes only user/app/system/android
+                        data while keeping rootfs.img, android-rootfs.img & LUKS2.
+  --erase               CRYPTO-SHRED: permanently destroys all LUKS2 keys, tokens,
+                        and headers (IRREVERSIBLE; all /data becomes unrecoverable).
+  --install-offline     Install standalone /cache/a70-luks on the phone so all
+                        commands work directly in TWRP Terminal without a PC.
+  -h, --help            Show this help message and exit.
+
+When to use:
+  - Enable/disable/change boot password anytime without wiping data.
+  - Mount /data in TWRP for backups or manual edits (then run --close).
+  - Perform a safe factory reset or emergency crypto-shred.
+EOF
+}
+
+case "${1:-}" in
+  -h|--help)
+    print_help
+    exit 0
+    ;;
+esac
+
 ensure_bundle() {
   if [ ! -x "$BUNDLE_DIR/sbin/cryptsetup" ] || [ ! -x "$BUNDLE_DIR/lib/ld-musl-aarch64.so.1" ]; then
     echo ">>> Fetching aarch64 cryptsetup bundle via Docker..."
@@ -418,8 +458,23 @@ case "${1:-}" in
   status)
     $CS luksDump "$DEV"
     ;;
+  -h|--help|help)
+    cat << 'HELP'
+Usage: /cache/a70-luks <command>
+
+Offline TWRP LUKS2 manager for Samsung Galaxy A70 (no PC required):
+  open                Unlock LUKS2 userdata and mount /data
+  close               Sync, unmount /data, and close LUKS2 mapper
+  enable-encryption   Set a boot passphrase in-place (ZERO data loss)
+  disable-encryption  Remove boot passphrase / silent boot (ZERO data loss)
+  change-key          Change LUKS2 passphrase safely (ZERO data loss)
+  factory-reset       Wipe user/app data only (keeps OS & encryption)
+  erase               Destroy all LUKS2 keys + header (IRREVERSIBLE!)
+  status              Inspect LUKS2 header (cryptsetup luksDump)
+HELP
+    ;;
   *)
-    echo "Usage: /cache/a70-luks {open|close|enable-encryption|disable-encryption|change-key|factory-reset|erase|status}"
+    echo "Usage: /cache/a70-luks {open|close|enable-encryption|disable-encryption|change-key|factory-reset|erase|status|--help}"
     exit 1
     ;;
 esac

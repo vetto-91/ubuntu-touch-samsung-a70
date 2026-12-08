@@ -7,6 +7,25 @@ set -euo pipefail
 # Usage:
 #   ./scripts/build-kernel-docker.sh
 
+case "${1:-}" in
+  -h|--help)
+    cat <<EOF
+Usage: $0
+
+LEGACY (Halium 9) reproducible Docker build for the Galaxy A70 (a70q) Halium 9
+kernel targeting Ubuntu Touch 24.04.
+
+Options:
+  -h, --help  Show this help message and exit.
+
+When to use:
+  - ONLY for legacy Halium 9 builds.
+  - For Halium 11 (recommended), use: ./scripts/build-kernel-halium11-docker.sh
+EOF
+    exit 0
+    ;;
+esac
+
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 KERNEL_DIR="$REPO_ROOT/repos/android_kernel_samsung_a70q"
 PATCH_FILE="$REPO_ROOT/patches/kernel/0001-a70q-ubuntu-touch-24.04-fixes.patch"

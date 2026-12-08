@@ -16,7 +16,36 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 H11_BUILD="$REPO_ROOT/build-halium11"
 
+print_help() {
+  cat <<EOF
+Usage: $0 [KEYBOARD_LAYOUT]
+
+Enables LUKS2 (AES-256-XTS / SHA-256 / Argon2id) Full-Disk Encryption on
+Samsung Galaxy A70 (a70q) userdata via TWRP recovery.
+
+Arguments:
+  KEYBOARD_LAYOUT  unl0kr touch keyboard layout (default: it; e.g. it, us, de, fr).
+
+Options:
+  -h, --help       Show this help message and exit.
+
+What it does & when to use:
+  - If userdata is ALREADY pre-encrypted (installed via install-a70-halium11.sh):
+    automatically upgrades in-place to your secret passphrase with ZERO data loss.
+  - If userdata is unencrypted (legacy install):
+    builds halium-boot-h11-luks.img, ERASES userdata, formats it with LUKS2,
+    reinstalls Ubuntu Touch 24.04-1.x inside it, and installs /cache/a70-luks.
+
+Other LUKS2 operations (change key, disable password, mount, reset, erase):
+  ./scripts/twrp-luks-open.sh --help
+EOF
+}
+
 case "${1:-}" in
+  -h|--help)
+    print_help
+    exit 0
+    ;;
   --change-key)
     echo "NOTE: To change your LUKS2 passphrase WITHOUT losing data, run:" >&2
     echo "  ./scripts/twrp-luks-open.sh --change-key" >&2
@@ -28,8 +57,8 @@ case "${1:-}" in
     exit 1
     ;;
   -*)
-    echo "Usage: $0 [KEYBOARD_LAYOUT]   (e.g. $0 it)" >&2
-    echo "For passphrase change, mount, or key erase, use ./scripts/twrp-luks-open.sh" >&2
+    echo "Unknown option: $1" >&2
+    echo "Run '$0 --help' for usage." >&2
     exit 1
     ;;
 esac
