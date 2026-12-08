@@ -449,6 +449,15 @@ do_wipe() {
   echo ""
   wait_for_twrp
 
+  if [ "$(adb shell "head -c 4 $USERDATA_DEV 2>/dev/null" < /dev/null | tr -d '\r\n')" = "LUKS" ]; then
+    echo ">>> Detected LUKS2-encrypted userdata; delegating to twrp-luks-open.sh --factory-reset..."
+    "$REPO_ROOT/scripts/twrp-luks-open.sh" --factory-reset
+    echo ">>> Rebooting into Ubuntu Touch welcome wizard..."
+    adb reboot
+    return
+  fi
+
+  adb shell "mount /data 2>/dev/null || true" < /dev/null
   if ! adb shell "[ -f /data/rootfs.img ] && [ -f /data/android-rootfs.img ]" < /dev/null; then
     echo "ERROR: /data/rootfs.img or /data/android-rootfs.img is missing on the phone." >&2
     echo "       Run option [1] (Full Install / Reinstall) instead." >&2
