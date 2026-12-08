@@ -283,7 +283,7 @@ case "${1:-}" in
     $CS luksRemoveKey --disable-locks "$DEV" /tmp/.k_old
     rm -f /tmp/.k_old /tmp/.k_new
     sync
-    echo "Encryption ENABLED! All data preserved."
+    echo "Encryption ENABLED! All data preserved. You can reboot into System now."
     ;;
   disable-encryption)
     echo "Switching back to open default key (ZERO data loss)..."
@@ -299,12 +299,12 @@ case "${1:-}" in
     $CS luksRemoveKey --disable-locks "$DEV" /tmp/.k_old
     rm -f /tmp/.k_old /tmp/.k_new
     sync
-    echo "Boot passphrase removed (transparent boot restored)."
+    echo "Boot passphrase removed (transparent boot restored). You can reboot into System now."
     ;;
   change-key)
     echo "Changing LUKS2 passphrase (data is preserved)..."
     $CS luksChangeKey --disable-locks "$DEV"
-    echo "Passphrase changed successfully."
+    echo "Passphrase changed successfully. You can reboot into System now."
     ;;
   factory-reset)
     echo "Safe offline factory reset: erases user/app data, KEEPS Ubuntu Touch OS."

@@ -143,8 +143,8 @@ case "${1:-}" in
     printf "%s" "$NEW_PASS1" > "$TMP_NEW"
     unset NEW_PASS1
 
-    adb push "$TMP_OLD" /tmp/k_old >/dev/null
-    adb push "$TMP_NEW" /tmp/k_new >/dev/null
+    adb push "$TMP_OLD" /tmp/k_old >/dev/null 2>&1
+    adb push "$TMP_NEW" /tmp/k_new >/dev/null 2>&1
     rm -f "$TMP_OLD" "$TMP_NEW"
 
     echo ">>> Adding strong Argon2id keyslot (all data untouched)..."
@@ -154,6 +154,7 @@ case "${1:-}" in
     echo ">>> Removing default open keyslot..."
     adb shell "$CS_CMD luksRemoveKey --disable-locks $USERDATA_DEV /tmp/k_old && rm -f /tmp/k_old /tmp/k_new && sync" < /dev/null
     echo ">>> Encryption ENABLED! All existing data is now protected by your passphrase."
+    echo "    You can reboot now: tap 'Reboot -> System' in TWRP (or run 'adb reboot')."
     exit 0
     ;;
 
@@ -182,13 +183,14 @@ case "${1:-}" in
     printf "%s" "$DEFAULT_OPEN_KEY" > "$TMP_NEW"
     unset OLD_PASS
 
-    adb push "$TMP_OLD" /tmp/k_old >/dev/null
-    adb push "$TMP_NEW" /tmp/k_new >/dev/null
+    adb push "$TMP_OLD" /tmp/k_old >/dev/null 2>&1
+    adb push "$TMP_NEW" /tmp/k_new >/dev/null 2>&1
     rm -f "$TMP_OLD" "$TMP_NEW"
 
     adb shell "chmod 600 /tmp/k_old /tmp/k_new && $CS_CMD luksAddKey --disable-locks --pbkdf argon2id --pbkdf-memory 32768 --pbkdf-parallel 4 --iter-time 200 --key-file /tmp/k_old $USERDATA_DEV /tmp/k_new && $CS_CMD luksRemoveKey --disable-locks $USERDATA_DEV /tmp/k_old && rm -f /tmp/k_old /tmp/k_new && sync" < /dev/null
     echo ">>> Boot passphrase removed (transparent boot restored, all data preserved)."
     echo "    Re-enable anytime without losing data via: ./scripts/twrp-luks-open.sh --enable-encryption"
+    echo "    You can reboot now: tap 'Reboot -> System' in TWRP (or run 'adb reboot')."
     exit 0
     ;;
 
@@ -219,8 +221,8 @@ case "${1:-}" in
     printf "%s" "$NEW_PASS1" > "$TMP_NEW"
     unset OLD_PASS NEW_PASS1
 
-    adb push "$TMP_OLD" /tmp/k_old >/dev/null
-    adb push "$TMP_NEW" /tmp/k_new >/dev/null
+    adb push "$TMP_OLD" /tmp/k_old >/dev/null 2>&1
+    adb push "$TMP_NEW" /tmp/k_new >/dev/null 2>&1
     rm -f "$TMP_OLD" "$TMP_NEW"
 
     echo ">>> Verifying current passphrase..."
@@ -235,6 +237,7 @@ case "${1:-}" in
     echo ">>> Removing old passphrase keyslot..."
     adb shell "$CS_CMD luksRemoveKey --disable-locks $USERDATA_DEV /tmp/k_old && rm -f /tmp/k_old /tmp/k_new && sync" < /dev/null
     echo ">>> Passphrase changed safely! All data preserved."
+    echo "    You can reboot now: tap 'Reboot -> System' in TWRP (or run 'adb reboot')."
     exit 0
     ;;
 
@@ -365,7 +368,7 @@ case "${1:-}" in
     $CS luksRemoveKey --disable-locks "$DEV" /tmp/.k_old
     rm -f /tmp/.k_old /tmp/.k_new
     sync
-    echo "Encryption ENABLED! All data preserved."
+    echo "Encryption ENABLED! All data preserved. You can reboot into System now."
     ;;
   disable-encryption)
     echo "Switching back to open default key (ZERO data loss)..."
@@ -381,12 +384,12 @@ case "${1:-}" in
     $CS luksRemoveKey --disable-locks "$DEV" /tmp/.k_old
     rm -f /tmp/.k_old /tmp/.k_new
     sync
-    echo "Boot passphrase removed (transparent boot restored)."
+    echo "Boot passphrase removed (transparent boot restored). You can reboot into System now."
     ;;
   change-key)
     echo "Changing LUKS2 passphrase (data is preserved)..."
     $CS luksChangeKey --disable-locks "$DEV"
-    echo "Passphrase changed successfully."
+    echo "Passphrase changed successfully. You can reboot into System now."
     ;;
   factory-reset)
     echo "Safe offline factory reset: erases user/app data, KEEPS Ubuntu Touch OS."
