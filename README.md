@@ -58,16 +58,65 @@ This repository contains:
 4. **Boot image load addresses & console** ([scripts/repack-boot.py](scripts/repack-boot.py)):
    - Stock Android 11 system-as-root `boot.img` has `ramdisk_addr = 0x0` and `console=null`; `repack-boot.py` sets `ramdisk_addr = 0x02000000` (and supports `--second-addr 0x00f00000`) and replaces `console=null` with `console=tty0` so `run-init` does not fail with `opening console: No such device`.
 
-### Build Steps (Halium 11)
+### Quick Start (Recommended — All-in-One Installer)
+
+You do **not** need to run the manual build steps below. With your Galaxy A70 booted into **TWRP** (on Samsung stock Android 11 vendor) and connected via USB, simply run:
+
+```bash
+./scripts/install-a70-halium11.sh
+```
+
+| Host OS | Script | Requirements | Status |
+| --- | --- | --- | --- |
+| **Linux (`x86_64`)** | `./scripts/install-a70-halium11.sh` | `adb`, `curl`, `python3`, `fakeroot`, `e2fsprogs`, `docker` | **Tested end-to-end** ✅ |
+| **macOS** | `./scripts/install-a70-halium11.sh` | Docker Desktop + Homebrew `android-platform-tools` (`adb`) | **Experimental / Untested** ⚠️ |
+| **Windows (`x86_64`)** | `.\scripts\install-a70-halium11.ps1` | Docker Desktop + Android Platform Tools (`adb.exe`) + Samsung USB Drivers | **Experimental / Untested** ⚠️ |
+
+> [!NOTE]
+> The **macOS** and **Windows PowerShell** paths delegate `rootfs.img` / `initrd` / kernel builds to Docker (`scripts/build-rootfs-halium11-docker.sh`), and have **not** been tested on real macOS or Windows machines — use at your own risk (on Windows, WSL2 + the Linux script is an alternative).
+
+The all-in-one script automatically handles everything:
+- `--install` / `-Install`: detects Android/TWRP (shows bootloader unlock / Developer Mode / TWRP instructions if not detected), backs up `boot`/`dtbo` from the phone, pulls & patches `vndservicemanager` and `gps.conf` directly from `/vendor`, downloads the Halium 11 GSI, compiles the patched kernel, repacks `halium-boot-h11.img`, builds `24.04-1.x` `rootfs.img`, flashes `boot`, and pushes `android-rootfs.img` + `rootfs.img`.
+- `--wipe` / `-Wipe`: safe factory reset from TWRP keeping `rootfs.img` and `android-rootfs.img`.
+- `--get-heimdall` / `-GetHeimdall`: downloads prebuilt Grimler/Heimdall from GitHub Releases (`heimdall-v1`) for flashing TWRP.
+- `--guide` / `-Guide`: prints the Bootloader Unlock / Developer Mode / TWRP guide.
+
+### Optional — Full-Disk Encryption (LUKS2 AES-256-XTS + Argon2id + `unl0kr` touch keyboard)
+- Encrypts the entire `userdata` partition with **LUKS2 (`aes-xts-plain64`, 512-bit, SHA-256, Argon2id)** using the kernel's hardware-accelerated ARMv8 AES-CE, with an on-screen touch unlock keyboard (`unl0kr`, Italian `it` layout by default) in `initrd` (powered by [scripts/drm-prime.c](scripts/drm-prime.c) + [scripts/patch-initrd-luks.sh](scripts/patch-initrd-luks.sh)).
+- Encrypt & install from TWRP (after running the installer once or having the base artifacts built):
+  ```bash
+  ./scripts/encrypt-userdata-twrp.sh it
+  ```
+- Manage encrypted `/data` from TWRP (unlock/mount, safe passphrase change without data loss, safe factory reset, crypto-shred `--erase`, or `--install-offline` to install `/cache/a70-luks` for standalone TWRP Terminal use without a PC):
+  ```bash
+  ./scripts/twrp-luks-open.sh                   # Unlock & mount /data in TWRP
+  ./scripts/twrp-luks-open.sh --close           # Unmount & lock /data
+  ./scripts/twrp-luks-open.sh --change-key      # Change passphrase safely (keeps all data)
+  ./scripts/twrp-luks-open.sh --factory-reset   # Safe factory reset (keeps OS & encryption)
+  ./scripts/twrp-luks-open.sh --erase           # Destroy all LUKS2 keys + header (crypto-shred)
+  ./scripts/twrp-luks-open.sh --install-offline # Install /cache/a70-luks for TWRP without PC
+  ```
+
+### Manual / Advanced Build Steps (Optional)
+*(Only needed if you want to run each build step manually instead of using `./scripts/install-a70-halium11.sh`.)*
 1. **Build the patched Linux 4.14.190 kernel**:
    ```bash
    ./scripts/build-kernel-halium11-docker.sh
    ```
 2. **Patch the Halium initrd (`init=/sbin/init`)**:
    ```bash
-   ./scripts/patch-initrd.sh
+   ./scripts/patch-initrd.sh build-halium11
    ```
-3. **Repack `halium-boot-h11.img`** (using stock Android 11 `boot.img` as base):
+3. **Pull stock `boot.img`, `vndservicemanager`, and `gps.conf` from your phone in TWRP**:
+   ```bash
+   mkdir -p build-halium11/stock-a11
+   adb shell "dd if=/dev/block/bootdevice/by-name/boot of=/tmp/boot.img bs=4194304"
+   adb pull /tmp/boot.img build-halium11/stock-a11/boot.img
+   adb shell "rm -f /tmp/boot.img && mount /vendor 2>/dev/null || true"
+   adb pull /vendor/bin/vndservicemanager build-halium11/vndservicemanager.orig
+   adb pull /vendor/etc/gps.conf build-halium11/gps.conf.orig
+   ```
+4. **Repack `halium-boot-h11.img`**:
    ```bash
    python3 ./scripts/repack-boot.py \
      --orig build-halium11/stock-a11/boot.img \
@@ -81,47 +130,20 @@ This repository contains:
      --cmdline-add "security=apparmor" \
      --out build-halium11/halium-boot-h11.img
    ```
-4. **Patch stock `/vendor/bin/vndservicemanager` and `/vendor/etc/gps.conf`**:
+5. **Patch `/vendor/bin/vndservicemanager` and `/vendor/etc/gps.conf`**:
    ```bash
    python3 ./scripts/patch-vndservicemanager.py \
-     --in /path/to/stock-vendor/bin/vndservicemanager \
+     --in build-halium11/vndservicemanager.orig \
      --out build-halium11/vndservicemanager.patched
 
    ./scripts/patch-gps-conf.sh \
-     /path/to/stock-vendor/etc/gps.conf \
+     build-halium11/gps.conf.orig \
      build-halium11/gps.conf.patched
    ```
-5. **Build the complete `24.04-1.x` `rootfs.img`** (applies all Halium 11 overlays automatically):
+6. **Build the complete `24.04-1.x` `rootfs.img`** (applies all Halium 11 overlays automatically):
    ```bash
    fakeroot ./scripts/build-rootfs-halium11.sh 24.04-1.x
    ```
-6. **Install / Reinstall / Safe Wipe via TWRP + ADB** (all-in-one interactive script):
-
-   | Host OS | Script | Requirements | Status |
-   | --- | --- | --- | --- |
-   | **Linux (`x86_64`)** | `./scripts/install-a70-halium11.sh` | `adb`, `curl`, `python3`, `fakeroot`, `e2fsprogs`, `docker` | **Tested end-to-end** ✅ |
-   | **macOS** | `./scripts/install-a70-halium11.sh` | Docker Desktop + Homebrew `android-platform-tools` (`adb`) | **Experimental / Untested** ⚠️ |
-   | **Windows (`x86_64`)** | `.\scripts\install-a70-halium11.ps1` | Docker Desktop + Android Platform Tools (`adb.exe`) + Samsung USB Drivers | **Experimental / Untested** ⚠️ |
-
-   > [!NOTE]
-   > The **macOS** and **Windows PowerShell** paths delegate `rootfs.img` / `initrd` / kernel builds to Docker (`scripts/build-rootfs-halium11-docker.sh`), and have **not** been tested on real macOS or Windows machines — use at your own risk (on Windows, WSL2 + the Linux script is an alternative).
-
-   - Supports `--install` / `-Install` (auto-detects Android/TWRP, shows bootloader unlock / Developer Mode / TWRP instructions if not detected, backs up `boot`/`dtbo`, pulls & patches `vndservicemanager` and `gps.conf` from `/vendor`, downloads Halium 11 GSI, compiles the patched kernel, builds `24.04-1.x` `rootfs.img`, flashes `boot`, and pushes `android-rootfs.img` + `rootfs.img`), `--wipe` / `-Wipe` (safe factory reset keeping `rootfs.img`), `--get-heimdall` / `-GetHeimdall` (downloads prebuilt Grimler/Heimdall from GitHub Releases `heimdall-v1`), and `--guide` / `-Guide`.
-7. **Optional — Full-Disk Encryption (LUKS2 AES-256-XTS + Argon2id + `unl0kr` touch keyboard)**:
-   - Encrypts the entire `userdata` partition with **LUKS2 (`aes-xts-plain64`, 512-bit, SHA-256, Argon2id)** using the kernel's hardware-accelerated ARMv8 AES-CE, with an on-screen touch unlock keyboard (`unl0kr`, Italian `it` layout by default) in `initrd` (powered by [scripts/drm-prime.c](scripts/drm-prime.c) + [scripts/patch-initrd-luks.sh](scripts/patch-initrd-luks.sh)).
-   - Encrypt & install from TWRP:
-     ```bash
-     ./scripts/encrypt-userdata-twrp.sh it
-     ```
-   - Manage encrypted `/data` from TWRP (unlock/mount, safe passphrase change without data loss, crypto-shred `--erase`, or `--install-offline` to install `/cache/a70-luks` for standalone TWRP Terminal use without a PC):
-     ```bash
-     ./scripts/twrp-luks-open.sh                   # Unlock & mount /data in TWRP
-     ./scripts/twrp-luks-open.sh --close           # Unmount & lock /data
-     ./scripts/twrp-luks-open.sh --change-key      # Change passphrase safely (keeps all data)
-     ./scripts/twrp-luks-open.sh --factory-reset   # Safe factory reset (keeps OS & encryption)
-     ./scripts/twrp-luks-open.sh --erase           # Destroy all LUKS2 keys + header (crypto-shred)
-     ./scripts/twrp-luks-open.sh --install-offline # Install /cache/a70-luks for TWRP without PC
-     ```
 
 ---
 
