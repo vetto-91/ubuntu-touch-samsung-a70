@@ -121,6 +121,14 @@ MAPPER="${2:-ut_data}"
 export LD_LIBRARY_PATH=/opt/unl0kr/lib:/opt/unl0kr/usr/lib
 
 mkdir -p /run/cryptsetup
+
+# Transparent pre-encryption: if userdata still uses the open default key,
+# unlock silently without showing the keyboard (user can enable real
+# passphrase protection anytime later with zero data loss).
+if printf "a70q-unlocked" | /opt/unl0kr/sbin/cryptsetup luksOpen --disable-locks "$DEV" "$MAPPER" - 2>/dev/null; then
+  exit 0
+fi
+
 udevadm trigger --action=add --subsystem-match=input 2>/dev/null || true
 udevadm settle --timeout=5 2>/dev/null || true
 

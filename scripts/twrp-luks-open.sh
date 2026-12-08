@@ -4,8 +4,10 @@ set -euo pipefail
 # Manages a LUKS2-encrypted Galaxy A70 (a70q) userdata partition from TWRP via ADB.
 #
 # Usage:
-#   ./scripts/twrp-luks-open.sh                    # Unlock and mount /data
+#   ./scripts/twrp-luks-open.sh                    # Unlock and mount /data (auto-opens if pre-encrypted)
 #   ./scripts/twrp-luks-open.sh --close            # Unmount /data and close LUKS2 mapper
+#   ./scripts/twrp-luks-open.sh --enable-encryption  # Protect pre-encrypted volume with a secret passphrase (keeps all data)
+#   ./scripts/twrp-luks-open.sh --disable-encryption # Switch back to open default key (keeps all data)
 #   ./scripts/twrp-luks-open.sh --change-key       # Safely change LUKS2 passphrase (keeps all data)
 #   ./scripts/twrp-luks-open.sh --factory-reset    # Safe factory reset (keeps OS & encryption)
 #   ./scripts/twrp-luks-open.sh --erase            # Crypto-shred: erase ALL LUKS2 keys (IRREVERSIBLE!)
@@ -15,6 +17,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BUNDLE_DIR="$REPO_ROOT/build-halium11/unl0kr-bundle"
 USERDATA_DEV="/dev/block/bootdevice/by-name/userdata"
 MAPPER="ut_data"
+DEFAULT_OPEN_KEY="a70q-unlocked"
 CS_CMD="/tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup"
 
 ensure_bundle() {
@@ -110,6 +113,85 @@ case "${1:-}" in
     exit 0
     ;;
 
+  --enable-encryption)
+    push_cryptsetup
+    if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
+      echo "ERROR: $USERDATA_DEV is not a LUKS2 volume yet. Run ./scripts/encrypt-userdata-twrp.sh it first." >&2
+      exit 1
+    fi
+    if ! adb shell "printf '%s' '$DEFAULT_OPEN_KEY' | $CS_CMD luksOpen --test-passphrase --disable-locks $USERDATA_DEV -" < /dev/null 2>/dev/null; then
+      echo ">>> Volume is ALREADY protected by a custom passphrase."
+      echo "    To change it, run: ./scripts/twrp-luks-open.sh --change-key"
+      exit 0
+    fi
+    echo "=== Enabling Full-Disk Encryption in-place (ZERO data loss!) ==="
+    read -r -s -p "Choose your new secret LUKS2 passphrase: " NEW_PASS1
+    echo ""
+    read -r -s -p "Confirm new LUKS2 passphrase: " NEW_PASS2
+    echo ""
+    if [ -z "$NEW_PASS1" ] || [ "$NEW_PASS1" != "$NEW_PASS2" ]; then
+      echo "ERROR: Passphrases are empty or do not match." >&2
+      exit 1
+    fi
+    unset NEW_PASS2
+
+    TMP_OLD="$(mktemp)"
+    TMP_NEW="$(mktemp)"
+    trap 'rm -f "$TMP_OLD" "$TMP_NEW"; adb shell "rm -f /tmp/k_old /tmp/k_new" < /dev/null 2>/dev/null || true' EXIT
+    chmod 600 "$TMP_OLD" "$TMP_NEW"
+    printf "%s" "$DEFAULT_OPEN_KEY" > "$TMP_OLD"
+    printf "%s" "$NEW_PASS1" > "$TMP_NEW"
+    unset NEW_PASS1
+
+    adb push "$TMP_OLD" /tmp/k_old >/dev/null
+    adb push "$TMP_NEW" /tmp/k_new >/dev/null
+    rm -f "$TMP_OLD" "$TMP_NEW"
+
+    echo ">>> Adding strong Argon2id keyslot (all data untouched)..."
+    adb shell "chmod 600 /tmp/k_old /tmp/k_new && $CS_CMD luksAddKey --disable-locks --pbkdf argon2id --pbkdf-memory 131072 --pbkdf-parallel 4 --iter-time 1000 --key-file /tmp/k_old $USERDATA_DEV /tmp/k_new" < /dev/null
+    echo ">>> Verifying new passphrase..."
+    adb shell "$CS_CMD luksOpen --test-passphrase --disable-locks --key-file /tmp/k_new $USERDATA_DEV" < /dev/null
+    echo ">>> Removing default open keyslot..."
+    adb shell "$CS_CMD luksRemoveKey --disable-locks $USERDATA_DEV /tmp/k_old && rm -f /tmp/k_old /tmp/k_new && sync" < /dev/null
+    echo ">>> Encryption ENABLED! All existing data is now protected by your passphrase."
+    exit 0
+    ;;
+
+  --disable-encryption)
+    push_cryptsetup
+    if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
+      echo "ERROR: $USERDATA_DEV is not LUKS-encrypted." >&2
+      exit 1
+    fi
+    if adb shell "printf '%s' '$DEFAULT_OPEN_KEY' | $CS_CMD luksOpen --test-passphrase --disable-locks $USERDATA_DEV -" < /dev/null 2>/dev/null; then
+      echo ">>> Volume is already using the open default key (transparent boot)."
+      exit 0
+    fi
+    echo "=== Disabling boot passphrase (switching to transparent open key, ZERO data loss) ==="
+    read -r -s -p "Enter current LUKS2 passphrase: " OLD_PASS
+    echo ""
+    if [ -z "$OLD_PASS" ]; then
+      echo "ERROR: Empty passphrase." >&2
+      exit 1
+    fi
+    TMP_OLD="$(mktemp)"
+    TMP_NEW="$(mktemp)"
+    trap 'rm -f "$TMP_OLD" "$TMP_NEW"; adb shell "rm -f /tmp/k_old /tmp/k_new" < /dev/null 2>/dev/null || true' EXIT
+    chmod 600 "$TMP_OLD" "$TMP_NEW"
+    printf "%s" "$OLD_PASS" > "$TMP_OLD"
+    printf "%s" "$DEFAULT_OPEN_KEY" > "$TMP_NEW"
+    unset OLD_PASS
+
+    adb push "$TMP_OLD" /tmp/k_old >/dev/null
+    adb push "$TMP_NEW" /tmp/k_new >/dev/null
+    rm -f "$TMP_OLD" "$TMP_NEW"
+
+    adb shell "chmod 600 /tmp/k_old /tmp/k_new && $CS_CMD luksAddKey --disable-locks --pbkdf argon2id --pbkdf-memory 32768 --pbkdf-parallel 4 --iter-time 200 --key-file /tmp/k_old $USERDATA_DEV /tmp/k_new && $CS_CMD luksRemoveKey --disable-locks $USERDATA_DEV /tmp/k_old && rm -f /tmp/k_old /tmp/k_new && sync" < /dev/null
+    echo ">>> Boot passphrase removed (transparent boot restored, all data preserved)."
+    echo "    Re-enable anytime without losing data via: ./scripts/twrp-luks-open.sh --enable-encryption"
+    exit 0
+    ;;
+
   --change-key)
     push_cryptsetup
     if ! adb shell "$CS_CMD isLuks $USERDATA_DEV" < /dev/null; then
@@ -170,6 +252,8 @@ case "${1:-}" in
     fi
     if adb shell "[ -b /dev/mapper/$MAPPER ]" < /dev/null; then
       echo ">>> /dev/mapper/$MAPPER is already open (reusing unlocked volume)."
+    elif adb shell "printf '%s' '$DEFAULT_OPEN_KEY' | $CS_CMD luksOpen --disable-locks $USERDATA_DEV $MAPPER -" < /dev/null 2>/dev/null; then
+      echo ">>> Auto-opened pre-encrypted volume (default open key)."
     else
       read -r -s -p "Enter LUKS2 passphrase: " PASS
       echo ""
@@ -230,14 +314,25 @@ case "${1:-}" in
 set -eu
 DEV="/dev/block/bootdevice/by-name/userdata"
 MAPPER="ut_data"
+OPEN_KEY="a70q-unlocked"
 CS="/cache/a70-luks-bin/lib/ld-musl-aarch64.so.1 --library-path /cache/a70-luks-bin/lib:/cache/a70-luks-bin/usrlib /cache/a70-luks-bin/cryptsetup"
 mkdir -p /run/cryptsetup
 
+open_mapper() {
+  if [ -b "/dev/mapper/$MAPPER" ]; then
+    echo "Volume /dev/mapper/$MAPPER is already open."
+  elif printf "%s" "$OPEN_KEY" | $CS luksOpen --disable-locks "$DEV" "$MAPPER" - 2>/dev/null; then
+    echo "Auto-opened pre-encrypted volume (no passphrase set yet)."
+  else
+    $CS luksOpen --disable-locks "$DEV" "$MAPPER"
+  fi
+}
+
 case "${1:-}" in
   open)
-    $CS luksOpen --disable-locks "$DEV" "$MAPPER"
+    open_mapper
     mkdir -p /data
-    mount -t ext4 "/dev/mapper/$MAPPER" /data
+    mountpoint -q /data 2>/dev/null || mount -t ext4 "/dev/mapper/$MAPPER" /data
     echo "Mounted encrypted /data."
     ;;
   close)
@@ -246,6 +341,48 @@ case "${1:-}" in
     $CS luksClose --disable-locks "$MAPPER"
     echo "Closed encrypted /data."
     ;;
+  enable-encryption)
+    if ! printf "%s" "$OPEN_KEY" | $CS luksOpen --test-passphrase --disable-locks "$DEV" - 2>/dev/null; then
+      echo "Volume already has a custom passphrase. Use: /cache/a70-luks change-key"
+      exit 0
+    fi
+    echo "Enabling Full-Disk Encryption in-place (ZERO data loss)..."
+    printf "New passphrase: "
+    stty -echo 2>/dev/null || true
+    read -r p1
+    stty echo 2>/dev/null || true
+    echo ""
+    printf "Confirm passphrase: "
+    stty -echo 2>/dev/null || true
+    read -r p2
+    stty echo 2>/dev/null || true
+    echo ""
+    if [ -z "$p1" ] || [ "$p1" != "$p2" ]; then echo "Passphrases do not match."; exit 1; fi
+    printf "%s" "$OPEN_KEY" > /tmp/.k_old
+    printf "%s" "$p1" > /tmp/.k_new
+    chmod 600 /tmp/.k_old /tmp/.k_new
+    $CS luksAddKey --disable-locks --pbkdf argon2id --pbkdf-memory 131072 --pbkdf-parallel 4 --iter-time 1000 --key-file /tmp/.k_old "$DEV" /tmp/.k_new
+    $CS luksRemoveKey --disable-locks "$DEV" /tmp/.k_old
+    rm -f /tmp/.k_old /tmp/.k_new
+    sync
+    echo "Encryption ENABLED! All data preserved."
+    ;;
+  disable-encryption)
+    echo "Switching back to open default key (ZERO data loss)..."
+    printf "Current passphrase: "
+    stty -echo 2>/dev/null || true
+    read -r p1
+    stty echo 2>/dev/null || true
+    echo ""
+    printf "%s" "$p1" > /tmp/.k_old
+    printf "%s" "$OPEN_KEY" > /tmp/.k_new
+    chmod 600 /tmp/.k_old /tmp/.k_new
+    $CS luksAddKey --disable-locks --pbkdf argon2id --pbkdf-memory 32768 --pbkdf-parallel 4 --iter-time 200 --key-file /tmp/.k_old "$DEV" /tmp/.k_new
+    $CS luksRemoveKey --disable-locks "$DEV" /tmp/.k_old
+    rm -f /tmp/.k_old /tmp/.k_new
+    sync
+    echo "Boot passphrase removed (transparent boot restored)."
+    ;;
   change-key)
     echo "Changing LUKS2 passphrase (data is preserved)..."
     $CS luksChangeKey --disable-locks "$DEV"
@@ -253,11 +390,7 @@ case "${1:-}" in
     ;;
   factory-reset)
     echo "Safe offline factory reset: erases user/app data, KEEPS Ubuntu Touch OS."
-    if [ -b "/dev/mapper/$MAPPER" ]; then
-      echo "Volume /dev/mapper/$MAPPER is already open, proceeding..."
-    else
-      $CS luksOpen --disable-locks "$DEV" "$MAPPER"
-    fi
+    open_mapper
     mkdir -p /data
     mountpoint -q /data 2>/dev/null || mount -t ext4 "/dev/mapper/$MAPPER" /data
     rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery
@@ -283,7 +416,7 @@ case "${1:-}" in
     $CS luksDump "$DEV"
     ;;
   *)
-    echo "Usage: /cache/a70-luks {open|close|change-key|factory-reset|erase|status}"
+    echo "Usage: /cache/a70-luks {open|close|enable-encryption|disable-encryption|change-key|factory-reset|erase|status}"
     exit 1
     ;;
 esac
@@ -292,12 +425,14 @@ EOF
     rm -f "$TMP_SCRIPT"
     adb shell "chmod 755 /cache/a70-luks /cache/a70-luks-bin/lib/ld-musl-aarch64.so.1 /cache/a70-luks-bin/cryptsetup && sync" < /dev/null
     echo ">>> Installed! In TWRP Terminal (no PC/USB needed), run:"
-    echo "      /cache/a70-luks change-key     # Change passphrase safely"
-    echo "      /cache/a70-luks factory-reset  # Safe factory reset (keeps OS & encryption)"
-    echo "      /cache/a70-luks open           # Unlock & mount /data"
-    echo "      /cache/a70-luks close          # Unmount & lock /data"
-    echo "      /cache/a70-luks erase          # Destroy all keys + header (crypto-shred)"
-    echo "      /cache/a70-luks status         # Inspect LUKS2 header"
+    echo "      /cache/a70-luks enable-encryption   # Enable passphrase protection (ZERO data loss)"
+    echo "      /cache/a70-luks disable-encryption  # Remove boot passphrase (ZERO data loss)"
+    echo "      /cache/a70-luks change-key          # Change passphrase safely"
+    echo "      /cache/a70-luks factory-reset       # Safe factory reset (keeps OS & encryption)"
+    echo "      /cache/a70-luks open                # Unlock & mount /data"
+    echo "      /cache/a70-luks close               # Unmount & lock /data"
+    echo "      /cache/a70-luks erase               # Destroy all keys + header (crypto-shred)"
+    echo "      /cache/a70-luks status              # Inspect LUKS2 header"
     exit 0
     ;;
 
@@ -305,7 +440,7 @@ EOF
     ;;
 
   *)
-    echo "Unknown option: $1 (use --close, --change-key, --factory-reset, --erase, or --install-offline)" >&2
+    echo "Unknown option: $1 (use --close, --enable-encryption, --disable-encryption, --change-key, --factory-reset, --erase, or --install-offline)" >&2
     exit 1
     ;;
 esac
@@ -319,6 +454,8 @@ fi
 
 if adb shell "[ -b /dev/mapper/$MAPPER ]" < /dev/null; then
   echo ">>> /dev/mapper/$MAPPER is already open."
+elif adb shell "printf '%s' '$DEFAULT_OPEN_KEY' | $CS_CMD luksOpen --disable-locks $USERDATA_DEV $MAPPER -" < /dev/null 2>/dev/null; then
+  echo ">>> Auto-opened pre-encrypted volume (no boot passphrase set yet)."
 else
   read -r -s -p "Enter LUKS2 passphrase for Galaxy A70 userdata: " PASS
   echo ""

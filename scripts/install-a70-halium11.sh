@@ -306,95 +306,89 @@ do_install() {
   fi
 
   echo ""
-  read -r -p "Enable Full-Disk Encryption (LUKS2 AES-256-XTS + unl0kr touch keyboard)? [y/N]: " enable_luks
-  local use_luks=0
+  read -r -p "Enable boot passphrase protection now (LUKS2 AES-256-XTS + unl0kr)? [y/N]: " enable_luks
+  local use_passphrase=0
   local kb_layout="it"
   if [[ "${enable_luks:-N}" =~ ^[Yy]$ ]]; then
-    use_luks=1
+    use_passphrase=1
     read -r -p "On-screen unlock keyboard layout [it]: " kb_in
     kb_layout="${kb_in:-it}"
-    echo ">>> Building LUKS2 initrd (unl0kr layout=${kb_layout}) and boot image..."
-    "$REPO_ROOT/scripts/patch-initrd-luks.sh" "$H11_BUILD" "$kb_layout"
-    boot_img="$H11_BUILD/halium-boot-h11-luks.img"
-    local orig_boot="$BACKUPS_DIR/boot.img"
-    [ -f "$orig_boot" ] || orig_boot="$H11_BUILD/stock-a11/boot.img"
-    python3 "$REPO_ROOT/scripts/repack-boot.py" \
-      --orig "$orig_boot" \
-      --kernel "$H11_BUILD/kernel-out/arch/arm64/boot/Image.gz-dtb" \
-      --ramdisk "$H11_BUILD/initrd-24.04-luks.img" \
-      --ramdisk-addr 0x02000000 \
-      --second-addr 0x00f00000 \
-      --cmdline-add "loop.max_part=7" \
-      --cmdline-add "selinux=0" \
-      --cmdline-add "apparmor=1" \
-      --cmdline-add "security=apparmor" \
-      --out "$boot_img"
   fi
+
+  # Always build LUKS2-capable boot image (transparent pre-encryption when N,
+  # so user can enable a real passphrase anytime later with ZERO data loss!).
+  echo ">>> Building LUKS2-ready initrd (unl0kr layout=${kb_layout}) and boot image..."
+  "$REPO_ROOT/scripts/patch-initrd-luks.sh" "$H11_BUILD" "$kb_layout"
+  boot_img="$H11_BUILD/halium-boot-h11-luks.img"
+  local orig_boot="$BACKUPS_DIR/boot.img"
+  [ -f "$orig_boot" ] || orig_boot="$H11_BUILD/stock-a11/boot.img"
+  python3 "$REPO_ROOT/scripts/repack-boot.py" \
+    --orig "$orig_boot" \
+    --kernel "$H11_BUILD/kernel-out/arch/arm64/boot/Image.gz-dtb" \
+    --ramdisk "$H11_BUILD/initrd-24.04-luks.img" \
+    --ramdisk-addr 0x02000000 \
+    --second-addr 0x00f00000 \
+    --cmdline-add "loop.max_part=7" \
+    --cmdline-add "selinux=0" \
+    --cmdline-add "apparmor=1" \
+    --cmdline-add "security=apparmor" \
+    --out "$boot_img"
 
   echo ""
   echo "Ready to flash:"
   echo "  - Boot image:      $boot_img -> $BOOT_DEV"
   echo "  - Android GSI:     $android_img -> /data/android-rootfs.img"
   echo "  - Ubuntu rootfs:   $ROOTFS_IMG -> /data/rootfs.img"
-  if [ "$use_luks" -eq 1 ]; then
-    echo "  - Encryption:      LUKS2 AES-256-XTS + Argon2id (unl0kr layout=$kb_layout)"
-    echo "                     (ERASES $USERDATA_DEV and sets a random 10-char initial key)"
+  if [ "$use_passphrase" -eq 1 ]; then
+    echo "  - Encryption:      ENABLED (LUKS2 AES-256-XTS + Argon2id, random 10-char initial key)"
+    echo "                     (ERASES $USERDATA_DEV)"
   else
-    echo "  - Encryption:      OFF (unencrypted ext4 on $USERDATA_DEV)"
+    echo "  - Encryption:      PRE-ENCRYPTED OPEN (LUKS2 AES-256-XTS, silent boot with no password)"
+    echo "                     (ERASES $USERDATA_DEV; lets you enable a passphrase later with ZERO data loss!)"
   fi
   echo ""
-  local do_wipe_data="Y"
-  if [ "$use_luks" -eq 0 ]; then
-    read -r -p "Also wipe existing Ubuntu Touch user/system data for a clean install? [Y/n]: " do_wipe_data
-  fi
   read -r -p "Type YES to start flashing (experimental, proceed at your own risk): " confirm
   if [ "$confirm" != "YES" ]; then
     echo "Aborted."
     exit 1
   fi
 
-  local init_pass=""
-  if [ "$use_luks" -eq 1 ]; then
-    init_pass="$(python3 -c 'import secrets, string; alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; print("".join(secrets.choice(alphabet) for _ in range(10)))')"
-    local bundle_dir="$H11_BUILD/unl0kr-bundle"
-    local cs_cmd="/tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup"
-
-    echo ">>> Preparing LUKS2 encryption on $USERDATA_DEV..."
-    adb shell "rm -rf /tmp/cs && mkdir -p /tmp/cs /run/cryptsetup" < /dev/null
-    adb push "$bundle_dir/lib" /tmp/cs/lib >/dev/null
-    adb push "$bundle_dir/usr/lib" /tmp/cs/usrlib >/dev/null
-    adb push "$bundle_dir/sbin/cryptsetup" /tmp/cs/cryptsetup >/dev/null
-    adb shell "chmod 755 /tmp/cs/lib/ld-musl-aarch64.so.1 /tmp/cs/cryptsetup" < /dev/null
-    adb shell "umount /tmp/r 2>/dev/null || true; umount /sdcard 2>/dev/null || true; umount /data 2>/dev/null || true; $cs_cmd luksClose --disable-locks $LUKS_MAPPER 2>/dev/null || true" < /dev/null
-
-    local tmp_k
-    tmp_k="$(mktemp)"
-    chmod 600 "$tmp_k"
-    printf "%s" "$init_pass" > "$tmp_k"
-    adb push "$tmp_k" /tmp/k_init >/dev/null
-    rm -f "$tmp_k"
-
-    echo ">>> Formatting $USERDATA_DEV with LUKS2 (aes-xts-plain64, 512-bit, sha256, argon2id)..."
-    adb shell "chmod 600 /tmp/k_init && $cs_cmd luksFormat --disable-locks --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 --pbkdf argon2id --pbkdf-memory 131072 --pbkdf-parallel 4 --iter-time 1000 -q $USERDATA_DEV /tmp/k_init && $cs_cmd luksOpen --disable-locks --key-file /tmp/k_init $USERDATA_DEV $LUKS_MAPPER && rm -f /tmp/k_init" < /dev/null
-
-    echo ">>> Formatting /dev/mapper/$LUKS_MAPPER as ext4 and mounting at /data..."
-    adb shell "mke2fs -t ext4 -O ^metadata_csum -F /dev/mapper/$LUKS_MAPPER && mkdir -p /data && mount -t ext4 /dev/mapper/$LUKS_MAPPER /data && mountpoint -q /data" < /dev/null
-  else
-    echo ">>> Ensuring $USERDATA_DEV is formatted as ext4 and mounted at /data..."
-    if ! adb shell "mountpoint -q /data 2>/dev/null || mount -t ext4 $USERDATA_DEV /data 2>/dev/null" < /dev/null; then
-      echo ">>> $USERDATA_DEV is not a mountable ext4 filesystem (e.g. wiped or previously encrypted); formatting as ext4..."
-      adb shell "umount /sdcard 2>/dev/null || true; umount /data 2>/dev/null || true; mke2fs -t ext4 -O ^metadata_csum -F $USERDATA_DEV && mkdir -p /data && mount -t ext4 $USERDATA_DEV /data && mountpoint -q /data" < /dev/null
-    fi
+  local init_pass="a70q-unlocked"
+  local pbkdf_mem=32768
+  local pbkdf_iter=200
+  if [ "$use_passphrase" -eq 1 ]; then
+    init_pass="$(python3 -c 'import secrets; alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; print("".join(secrets.choice(alphabet) for _ in range(10)))')"
+    pbkdf_mem=131072
+    pbkdf_iter=1000
   fi
+
+  local bundle_dir="$H11_BUILD/unl0kr-bundle"
+  local cs_cmd="/tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup"
+
+  echo ">>> Preparing LUKS2 volume on $USERDATA_DEV..."
+  adb shell "rm -rf /tmp/cs && mkdir -p /tmp/cs /run/cryptsetup" < /dev/null
+  adb push "$bundle_dir/lib" /tmp/cs/lib >/dev/null
+  adb push "$bundle_dir/usr/lib" /tmp/cs/usrlib >/dev/null
+  adb push "$bundle_dir/sbin/cryptsetup" /tmp/cs/cryptsetup >/dev/null
+  adb shell "chmod 755 /tmp/cs/lib/ld-musl-aarch64.so.1 /tmp/cs/cryptsetup" < /dev/null
+  adb shell "umount /tmp/r 2>/dev/null || true; umount /sdcard 2>/dev/null || true; umount /data 2>/dev/null || true; $cs_cmd luksClose --disable-locks $LUKS_MAPPER 2>/dev/null || true" < /dev/null
+
+  local tmp_k
+  tmp_k="$(mktemp)"
+  chmod 600 "$tmp_k"
+  printf "%s" "$init_pass" > "$tmp_k"
+  adb push "$tmp_k" /tmp/k_init >/dev/null
+  rm -f "$tmp_k"
+
+  echo ">>> Formatting $USERDATA_DEV with LUKS2 (aes-xts-plain64, 512-bit, sha256, argon2id)..."
+  adb shell "chmod 600 /tmp/k_init && $cs_cmd luksFormat --disable-locks --type luks2 --cipher aes-xts-plain64 --key-size 512 --hash sha256 --pbkdf argon2id --pbkdf-memory $pbkdf_mem --pbkdf-parallel 4 --iter-time $pbkdf_iter -q $USERDATA_DEV /tmp/k_init && $cs_cmd luksOpen --disable-locks --key-file /tmp/k_init $USERDATA_DEV $LUKS_MAPPER && rm -f /tmp/k_init" < /dev/null
+
+  echo ">>> Formatting /dev/mapper/$LUKS_MAPPER as ext4 and mounting at /data..."
+  adb shell "mke2fs -t ext4 -O ^metadata_csum -F /dev/mapper/$LUKS_MAPPER && mkdir -p /data && mount -t ext4 /dev/mapper/$LUKS_MAPPER /data && mountpoint -q /data" < /dev/null
 
   echo ">>> Flashing Halium 11 boot image..."
   adb push "$boot_img" /tmp/halium-boot.img
   adb shell "dd if=/tmp/halium-boot.img of=$BOOT_DEV bs=4194304 && rm -f /tmp/halium-boot.img && sync" < /dev/null
-
-  if [ "$use_luks" -eq 0 ] && [[ "${do_wipe_data:-Y}" =~ ^[Yy]$ ]]; then
-    echo ">>> Cleaning previous Ubuntu Touch user/system data..."
-    adb shell "rm -rf /data/user-data /data/system-data /data/android-data /cache/recovery" < /dev/null
-  fi
 
   echo ">>> Pushing android-rootfs.img to /data/..."
   adb push "$android_img" /data/android-rootfs.img
@@ -404,11 +398,12 @@ do_install() {
 
   adb shell "sync && ls -lh /data/rootfs.img /data/android-rootfs.img" < /dev/null
 
-  if [ "$use_luks" -eq 1 ]; then
-    echo ">>> Installing offline TWRP LUKS manager (/cache/a70-luks)..."
-    "$REPO_ROOT/scripts/twrp-luks-open.sh" --install-offline
-    echo ">>> Unmounting /data and closing LUKS2 mapper..."
-    adb shell "sync && umount /data && /tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup luksClose --disable-locks $LUKS_MAPPER && rm -rf /tmp/cs && sync" < /dev/null
+  echo ">>> Installing offline TWRP LUKS manager (/cache/a70-luks)..."
+  "$REPO_ROOT/scripts/twrp-luks-open.sh" --install-offline
+  echo ">>> Unmounting /data and closing LUKS2 mapper..."
+  adb shell "sync && umount /data && $cs_cmd luksClose --disable-locks $LUKS_MAPPER && rm -rf /tmp/cs && sync" < /dev/null
+
+  if [ "$use_passphrase" -eq 1 ]; then
     echo ""
     echo "========================================================================"
     echo " INSTALL COMPLETE — LUKS2 FULL-DISK ENCRYPTION ENABLED"
@@ -426,20 +421,23 @@ do_install() {
     echo "      (Or from PC via ADB: ./scripts/twrp-luks-open.sh --change-key)"
     echo "========================================================================"
     echo ""
-    echo ">>> Rebooting into Ubuntu Touch ${RELEASE}..."
-    adb reboot
   else
     echo ""
     echo "========================================================================"
-    echo " INSTALL COMPLETE (unencrypted)"
+    echo " INSTALL COMPLETE — TRANSPARENT PRE-ENCRYPTION (NO PASSWORD AT BOOT)"
     echo "========================================================================"
-    echo " Want to enable LUKS2 Full-Disk Encryption later?"
-    echo "   Boot into TWRP and run:  ./scripts/encrypt-userdata-twrp.sh it"
+    echo " Your phone will boot straight into Ubuntu Touch without asking a key."
+    echo " Because userdata is pre-encrypted with LUKS2, you can enable a secret"
+    echo " boot passphrase ANYTIME LATER with ZERO data loss:"
+    echo ""
+    echo "   - From TWRP Terminal (no PC):  /cache/a70-luks enable-encryption"
+    echo "   - Or from PC via ADB:          ./scripts/twrp-luks-open.sh --enable-encryption"
+    echo "                                  (or ./scripts/encrypt-userdata-twrp.sh it)"
     echo "========================================================================"
     echo ""
-    echo ">>> Rebooting into Ubuntu Touch ${RELEASE}..."
-    adb reboot
   fi
+  echo ">>> Rebooting into Ubuntu Touch ${RELEASE}..."
+  adb reboot
 }
 
 do_wipe() {

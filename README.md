@@ -82,19 +82,21 @@ The all-in-one script automatically handles everything:
 - `--guide` / `-Guide`: prints the Bootloader Unlock / Developer Mode / TWRP guide.
 
 ### Optional — Full-Disk Encryption (LUKS2 AES-256-XTS + Argon2id + `unl0kr` touch keyboard)
-- Encrypts the entire `userdata` partition with **LUKS2 (`aes-xts-plain64`, 512-bit, SHA-256, Argon2id)** using the kernel's hardware-accelerated ARMv8 AES-CE, with an on-screen touch unlock keyboard (`unl0kr`, Italian `it` layout by default) in `initrd` (powered by [scripts/drm-prime.c](scripts/drm-prime.c) + [scripts/patch-initrd-luks.sh](scripts/patch-initrd-luks.sh)).
-- Encrypt & install from TWRP (after running the installer once or having the base artifacts built):
+- Even if you choose **"No boot passphrase now"** during `./scripts/install-a70-halium11.sh`, `userdata` is **transparently pre-encrypted** with **LUKS2 (`aes-xts-plain64`, 512-bit, SHA-256, Argon2id)** using an open default key so the phone boots silently with zero password prompt — and lets you enable a real secret boot passphrase **anytime later with ZERO data loss**!
+- Enable passphrase protection (in-place with zero data loss if pre-encrypted, or full encrypted install from unencrypted ext4):
   ```bash
   ./scripts/encrypt-userdata-twrp.sh it
   ```
-- Manage encrypted `/data` from TWRP (unlock/mount, safe passphrase change without data loss, safe factory reset, crypto-shred `--erase`, or `--install-offline` to install `/cache/a70-luks` for standalone TWRP Terminal use without a PC):
+- Manage encrypted `/data` from TWRP (or offline without a PC via `/cache/a70-luks` in TWRP Terminal):
   ```bash
-  ./scripts/twrp-luks-open.sh                   # Unlock & mount /data in TWRP
-  ./scripts/twrp-luks-open.sh --close           # Unmount & lock /data
-  ./scripts/twrp-luks-open.sh --change-key      # Change passphrase safely (keeps all data)
-  ./scripts/twrp-luks-open.sh --factory-reset   # Safe factory reset (keeps OS & encryption)
-  ./scripts/twrp-luks-open.sh --erase           # Destroy all LUKS2 keys + header (crypto-shred)
-  ./scripts/twrp-luks-open.sh --install-offline # Install /cache/a70-luks for TWRP without PC
+  ./scripts/twrp-luks-open.sh                      # Unlock & mount /data in TWRP (auto-opens if pre-encrypted)
+  ./scripts/twrp-luks-open.sh --close              # Unmount & lock /data
+  ./scripts/twrp-luks-open.sh --enable-encryption  # Set a secret boot passphrase in-place (ZERO data loss)
+  ./scripts/twrp-luks-open.sh --disable-encryption # Switch back to silent transparent boot (ZERO data loss)
+  ./scripts/twrp-luks-open.sh --change-key         # Change passphrase safely (keeps all data)
+  ./scripts/twrp-luks-open.sh --factory-reset      # Safe factory reset (keeps OS & encryption)
+  ./scripts/twrp-luks-open.sh --erase              # Destroy all LUKS2 keys + header (crypto-shred)
+  ./scripts/twrp-luks-open.sh --install-offline    # Install /cache/a70-luks for TWRP without PC
   ```
 
 ### Manual / Advanced Build Steps (Optional)

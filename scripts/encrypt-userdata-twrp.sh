@@ -110,6 +110,32 @@ wait_for_twrp() {
 
 wait_for_twrp
 
+# Check if userdata is ALREADY pre-encrypted with LUKS2!
+# If it uses the open default key ('a70q-unlocked'), upgrade in-place with ZERO data loss.
+BUNDLE_DIR="$H11_BUILD/unl0kr-bundle"
+if [ -x "$BUNDLE_DIR/sbin/cryptsetup" ] && [ -x "$BUNDLE_DIR/lib/ld-musl-aarch64.so.1" ]; then
+  adb shell "mkdir -p /tmp/cs /run/cryptsetup" < /dev/null
+  if ! adb shell "[ -x /tmp/cs/cryptsetup ] && [ -x /tmp/cs/lib/ld-musl-aarch64.so.1 ]" < /dev/null; then
+    adb push "$BUNDLE_DIR/lib" /tmp/cs/lib >/dev/null
+    adb push "$BUNDLE_DIR/usr/lib" /tmp/cs/usrlib >/dev/null
+    adb push "$BUNDLE_DIR/sbin/cryptsetup" /tmp/cs/cryptsetup >/dev/null
+    adb shell "chmod 755 /tmp/cs/lib/ld-musl-aarch64.so.1 /tmp/cs/cryptsetup" < /dev/null
+  fi
+  CS_CHECK="/tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup"
+  if adb shell "$CS_CHECK isLuks $USERDATA_DEV" < /dev/null 2>/dev/null; then
+    if adb shell "printf '%s' 'a70q-unlocked' | $CS_CHECK luksOpen --test-passphrase --disable-locks $USERDATA_DEV -" < /dev/null 2>/dev/null; then
+      echo ">>> Detected pre-encrypted LUKS2 volume (transparent open key)!"
+      echo ">>> Enabling your secret passphrase in-place with ZERO data loss..."
+      exec "$REPO_ROOT/scripts/twrp-luks-open.sh" --enable-encryption
+    else
+      echo ">>> $USERDATA_DEV is ALREADY encrypted with a custom passphrase!"
+      echo "    - To change passphrase without losing data:  ./scripts/twrp-luks-open.sh --change-key"
+      echo "    - To erase all keys and start fresh:         ./scripts/twrp-luks-open.sh --erase"
+      exit 0
+    fi
+  fi
+fi
+
 for req in "$ROOTFS_IMG" "$ANDROID_IMG" "$ORIG_BOOT" "$KERNEL_IMG"; do
   if [ ! -f "$req" ]; then
     echo "ERROR: Missing required file: $req" >&2
