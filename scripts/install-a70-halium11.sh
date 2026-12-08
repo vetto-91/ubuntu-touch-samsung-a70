@@ -85,10 +85,16 @@ wait_for_twrp() {
         return 0
         ;;
       device)
-        echo ">>> Detected device booted in Android (USB debugging active)."
+        echo ">>> Detected device booted in Android or Ubuntu Touch (ADB active)."
         read -r -p "Reboot device into TWRP recovery now? [Y/n]: " ans
         if [[ "${ans:-Y}" =~ ^[Yy]$ ]]; then
-          adb reboot recovery
+          if ! adb reboot recovery 2>/dev/null; then
+            echo ">>> Standard 'adb reboot recovery' denied (normal on Ubuntu Touch)."
+            echo ">>> Trying 'sudo reboot recovery' via ADB (enter your phone PIN/passphrase if prompted)..."
+            if ! adb shell -t "sudo reboot recovery"; then
+              echo ">>> Could not reboot automatically. Power off and hold Vol+ + Power with USB connected to enter TWRP."
+            fi
+          fi
           echo ">>> Waiting for TWRP recovery..."
           sleep 6
           continue

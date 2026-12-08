@@ -112,10 +112,15 @@ function Wait-ForTwarp {
                 return
             }
             "device" {
-                Write-Host ">>> Detected device booted in Android (USB debugging active)."
+                Write-Host ">>> Detected device booted in Android or Ubuntu Touch (ADB active)."
                 $ans = Read-Host "Reboot device into TWRP recovery now? [Y/n]"
                 if ([string]::IsNullOrWhiteSpace($ans) -or $ans -match "^[Yy]$") {
-                    & adb reboot recovery
+                    & adb reboot recovery 2>$null
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Host ">>> Standard 'adb reboot recovery' denied (normal on Ubuntu Touch)."
+                        Write-Host ">>> Trying 'sudo reboot recovery' via ADB (enter your phone PIN/passphrase if prompted)..."
+                        & adb shell -t "sudo reboot recovery"
+                    }
                     Write-Host ">>> Waiting for TWRP recovery..."
                     Start-Sleep -Seconds 6
                     continue
