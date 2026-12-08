@@ -85,19 +85,34 @@ wait_for_twrp() {
         return 0
         ;;
       device)
-        echo ">>> Detected device booted in Android or Ubuntu Touch (ADB active)."
-        read -r -p "Reboot device into TWRP recovery now? [Y/n]: " ans
-        if [[ "${ans:-Y}" =~ ^[Yy]$ ]]; then
-          if ! adb reboot recovery 2>/dev/null; then
-            echo ">>> Standard 'adb reboot recovery' denied (normal on Ubuntu Touch)."
+        if adb shell "[ -d /home/phablet ]" < /dev/null 2>/dev/null; then
+          echo ">>> Detected device booted in Ubuntu Touch (ADB active)."
+          read -r -p "Attempt to reboot into TWRP recovery via ADB? [Y/n]: " ans
+          if [[ "${ans:-Y}" =~ ^[Yy]$ ]]; then
             echo ">>> Trying 'sudo reboot recovery' via ADB (enter your phone PIN/passphrase if prompted)..."
             if ! adb shell -t "sudo reboot recovery"; then
-              echo ">>> Could not reboot automatically. Power off and hold Vol+ + Power with USB connected to enter TWRP."
+              echo ""
+              echo ">>> ADB cannot reboot Ubuntu Touch directly (adbd runs unprivileged)."
+              echo "    To enter TWRP, do ONE of the following on the phone:"
+              echo "      1) Open the Terminal app on the phone and run:"
+              echo "           sudo reboot recovery"
+              echo "      2) Or power off and hold Vol+ + Power while connected via USB."
+              echo ""
+            else
+              echo ">>> Waiting for TWRP recovery..."
+              sleep 6
+              continue
             fi
           fi
-          echo ">>> Waiting for TWRP recovery..."
-          sleep 6
-          continue
+        else
+          echo ">>> Detected device booted in Android (USB debugging active)."
+          read -r -p "Reboot device into TWRP recovery now? [Y/n]: " ans
+          if [[ "${ans:-Y}" =~ ^[Yy]$ ]]; then
+            adb reboot recovery || echo ">>> Could not reboot via ADB. Hold Vol+ + Power with USB connected to enter TWRP."
+            echo ">>> Waiting for TWRP recovery..."
+            sleep 6
+            continue
+          fi
         fi
         ;;
       unauthorized)
