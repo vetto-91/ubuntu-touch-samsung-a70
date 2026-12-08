@@ -240,6 +240,11 @@ case "${1:-}" in
       echo "ERROR: $USERDATA_DEV is not LUKS-encrypted." >&2
       exit 1
     fi
+    if adb shell "printf '%s' '$DEFAULT_OPEN_KEY' | $CS_CMD luksOpen --test-passphrase --disable-locks $USERDATA_DEV -" < /dev/null 2>/dev/null; then
+      echo ">>> Detected pre-encrypted volume (default transparent key — no password set yet)."
+      echo ">>> Setting your new secret passphrase in-place (ZERO data loss)..."
+      exec "$0" --enable-encryption
+    fi
     read -r -s -p "Current LUKS2 passphrase: " OLD_PASS
     echo ""
     read -r -s -p "New LUKS2 passphrase: " NEW_PASS1
@@ -427,6 +432,10 @@ case "${1:-}" in
     echo "Boot passphrase removed (transparent boot restored). You can reboot into System now."
     ;;
   change-key)
+    if printf "%s" "$OPEN_KEY" | $CS luksOpen --test-passphrase --disable-locks "$DEV" - 2>/dev/null; then
+      echo "Detected pre-encrypted volume (no custom passphrase set yet)."
+      exec "$0" enable-encryption
+    fi
     echo "Changing LUKS2 passphrase (data is preserved)..."
     $CS luksChangeKey --disable-locks "$DEV"
     echo "Passphrase changed successfully. You can reboot into System now."

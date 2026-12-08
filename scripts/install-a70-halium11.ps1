@@ -302,6 +302,10 @@ case "${1:-}" in
     echo "Boot passphrase removed (transparent boot restored). You can reboot into System now."
     ;;
   change-key)
+    if printf "%s" "$OPEN_KEY" | $CS luksOpen --test-passphrase --disable-locks "$DEV" - 2>/dev/null; then
+      echo "Detected pre-encrypted volume (no custom passphrase set yet)."
+      exec "$0" enable-encryption
+    fi
     echo "Changing LUKS2 passphrase (data is preserved)..."
     $CS luksChangeKey --disable-locks "$DEV"
     echo "Passphrase changed successfully. You can reboot into System now."
