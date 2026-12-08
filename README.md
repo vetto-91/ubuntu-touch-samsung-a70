@@ -165,5 +165,33 @@ Legacy Halium 9 build scripts remain available:
 ## Repository Layout
 - `patches/kernel-halium11/` — Linux 4.14.190 patch against `LineageOS/android_kernel_samsung_sm6150`
 - `patches/kernel/` — Legacy Halium 9 kernel patch
-- `overlay/` — Device overlays (`halium.yaml`, `70-android.rules`, `android.conf`, `halium11/lxc-android-config.append`)
-- `scripts/` — Reproducible Docker kernel builds, initrd/vndservicemanager patchers, boot repacker, rootfs builder, and TWRP flash scripts
+- `overlay/` — Device overlays (`halium.yaml`, `70-android.rules`, `android.conf`, `halium11/lxc-android-config.append`, Lomiri notch/USB/repowerd configs)
+- `scripts/` — Reproducible Docker kernel builds, initrd/LUKS2/vndservicemanager patchers, boot repacker, rootfs builder, and TWRP installer/LUKS2 management scripts (all `.sh` scripts support `-h` / `--help`)
+
+---
+
+## Credits & Acknowledgements
+
+This project was only possible thanks to the hard work, open-source code, and infrastructure of the following developers and communities:
+
+- **Original Samsung Galaxy A70 (`a70q`) Ubuntu Touch Port** (`@ataberkozen` / `MacTavishAO`):
+  - [github.com/ubports-a70q](https://github.com/ubports-a70q)
+  - [ubports-a70q/android_device_samsung_a70q](https://github.com/ubports-a70q/android_device_samsung_a70q)
+  - [ubports-a70q/android_kernel_samsung_a70q](https://github.com/ubports-a70q/android_kernel_samsung_a70q)
+  - Original XDA thread: `[ROM][ALPHA][UBports] Ubuntu Touch for Galaxy A70` (`4397397`)
+- **UBports / Ubuntu Touch Team**:
+  - [github.com/ubports](https://github.com/ubports) & [gitlab.com/ubports](https://gitlab.com/ubports) — Ubuntu Touch `24.04-1.x` rootfs, Lomiri UI, Halium 11 `arm64` GSI (`ci.ubports.com`), and the UBports AppArmor 4.14 kernel backport
+- **Halium Project**:
+  - [github.com/Halium](https://github.com/Halium) & [Halium/initramfs-tools-halium](https://github.com/Halium/initramfs-tools-halium) — Halium 11 layer, LXC Android container integration, and `dynparts` `arm64` initrd
+- **LineageOS (`sm6150` / Galaxy A70 Kernel)**:
+  - [LineageOS/android_kernel_samsung_sm6150](https://github.com/LineageOS/android_kernel_samsung_sm6150) (`lineage-21`, Linux 4.14.190) — base kernel source for Snapdragon 675 / Samsung Galaxy A70 (`a70q`)
+- **Heimdall (Samsung Download Mode Flasher)**:
+  - [Grimler / Heimdall](https://git.sr.ht/~grimler/Heimdall) — maintained Heimdall fork (MIT License) used for our prebuilt `heimdall-v1` release
+  - [Benjamin-Dobell / Heimdall](https://github.com/Benjamin-Dobell/Heimdall) — original Heimdall project
+  - [libusb](https://github.com/libusb/libusb) — USB library statically linked into the Windows Heimdall build
+- **Full-Disk Encryption (`unl0kr`, `cryptsetup`, Alpine Linux)**:
+  - [postmarketOS / buffybox (`unl0kr`)](https://gitlab.postmarketos.org/postmarketOS/buffybox) — on-screen touch keyboard for LUKS2 boot unlock
+  - [cryptsetup](https://gitlab.com/cryptsetup/cryptsetup) — LUKS2 AES-256-XTS + Argon2id full-disk encryption
+  - [Alpine Linux](https://alpinelinux.org/) — lightweight `aarch64` musl packages bundled in `initrd` and `/cache/a70-luks`
+- **TWRP (Team Win Recovery Project)**:
+  - [TeamWin/android_bootable_recovery](https://github.com/TeamWin/android_bootable_recovery) — custom recovery used for installation, backups, and offline LUKS2 management
