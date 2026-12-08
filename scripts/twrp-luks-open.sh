@@ -479,7 +479,7 @@ HELP
     ;;
 esac
 EOF
-    adb push "$TMP_SCRIPT" /cache/a70-luks >/dev/null
+    adb push "$TMP_SCRIPT" /cache/a70-luks >/dev/null 2>&1
     rm -f "$TMP_SCRIPT"
     adb shell "chmod 755 /cache/a70-luks /cache/a70-luks-bin/lib/ld-musl-aarch64.so.1 /cache/a70-luks-bin/cryptsetup && sync" < /dev/null
     echo ">>> Installed! In TWRP Terminal (no PC/USB needed), run:"

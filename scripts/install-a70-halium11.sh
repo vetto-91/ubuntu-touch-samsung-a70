@@ -336,11 +336,37 @@ do_install() {
   echo ""
   read -r -p "Enable boot passphrase protection now (LUKS2 AES-256-XTS + unl0kr)? [y/N]: " enable_luks
   local use_passphrase=0
+  local auto_generated_pass=0
+  local init_pass="a70q-unlocked"
+  local pbkdf_mem=32768
+  local pbkdf_iter=200
   local kb_layout="it"
   if [[ "${enable_luks:-N}" =~ ^[Yy]$ ]]; then
     use_passphrase=1
+    pbkdf_mem=131072
+    pbkdf_iter=1000
     read -r -p "On-screen unlock keyboard layout [it]: " kb_in
     kb_layout="${kb_in:-it}"
+
+    while true; do
+      local pass1 pass2
+      read -r -s -p "Enter LUKS2 boot passphrase (leave empty to auto-generate a random 10-char key): " pass1
+      echo ""
+      if [ -z "$pass1" ]; then
+        init_pass="$(python3 -c 'import secrets; alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; print("".join(secrets.choice(alphabet) for _ in range(10)))')"
+        auto_generated_pass=1
+        echo ">>> Empty passphrase: a random 10-character key will be generated and shown at the end."
+        break
+      fi
+      read -r -s -p "Confirm LUKS2 boot passphrase: " pass2
+      echo ""
+      if [ "$pass1" = "$pass2" ]; then
+        init_pass="$pass1"
+        unset pass1 pass2
+        break
+      fi
+      echo "Passphrases do not match. Try again (or press Enter to auto-generate)."
+    done
   fi
 
   # Always build LUKS2-capable boot image (transparent pre-encryption when N,
@@ -368,7 +394,11 @@ do_install() {
   echo "  - Android GSI:     $android_img -> /data/android-rootfs.img"
   echo "  - Ubuntu rootfs:   $ROOTFS_IMG -> /data/rootfs.img"
   if [ "$use_passphrase" -eq 1 ]; then
-    echo "  - Encryption:      ENABLED (LUKS2 AES-256-XTS + Argon2id, random 10-char initial key)"
+    if [ "$auto_generated_pass" -eq 1 ]; then
+      echo "  - Encryption:      ENABLED (LUKS2 AES-256-XTS + Argon2id, random 10-char initial key)"
+    else
+      echo "  - Encryption:      ENABLED (LUKS2 AES-256-XTS + Argon2id, your custom passphrase)"
+    fi
     echo "                     (ERASES $USERDATA_DEV)"
   else
     echo "  - Encryption:      PRE-ENCRYPTED OPEN (LUKS2 AES-256-XTS, silent boot with no password)"
@@ -381,23 +411,14 @@ do_install() {
     exit 1
   fi
 
-  local init_pass="a70q-unlocked"
-  local pbkdf_mem=32768
-  local pbkdf_iter=200
-  if [ "$use_passphrase" -eq 1 ]; then
-    init_pass="$(python3 -c 'import secrets; alphabet="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"; print("".join(secrets.choice(alphabet) for _ in range(10)))')"
-    pbkdf_mem=131072
-    pbkdf_iter=1000
-  fi
-
   local bundle_dir="$H11_BUILD/unl0kr-bundle"
   local cs_cmd="/tmp/cs/lib/ld-musl-aarch64.so.1 --library-path /tmp/cs/lib:/tmp/cs/usrlib /tmp/cs/cryptsetup"
 
   echo ">>> Preparing LUKS2 volume on $USERDATA_DEV..."
   adb shell "rm -rf /tmp/cs && mkdir -p /tmp/cs /run/cryptsetup" < /dev/null
-  adb push "$bundle_dir/lib" /tmp/cs/lib >/dev/null
-  adb push "$bundle_dir/usr/lib" /tmp/cs/usrlib >/dev/null
-  adb push "$bundle_dir/sbin/cryptsetup" /tmp/cs/cryptsetup >/dev/null
+  adb push "$bundle_dir/lib" /tmp/cs/lib >/dev/null 2>&1
+  adb push "$bundle_dir/usr/lib" /tmp/cs/usrlib >/dev/null 2>&1
+  adb push "$bundle_dir/sbin/cryptsetup" /tmp/cs/cryptsetup >/dev/null 2>&1
   adb shell "chmod 755 /tmp/cs/lib/ld-musl-aarch64.so.1 /tmp/cs/cryptsetup" < /dev/null
   adb shell "umount /tmp/r 2>/dev/null || true; umount /sdcard 2>/dev/null || true; umount /data 2>/dev/null || true; $cs_cmd luksClose --disable-locks $LUKS_MAPPER 2>/dev/null || true" < /dev/null
 
@@ -405,7 +426,7 @@ do_install() {
   tmp_k="$(mktemp)"
   chmod 600 "$tmp_k"
   printf "%s" "$init_pass" > "$tmp_k"
-  adb push "$tmp_k" /tmp/k_init >/dev/null
+  adb push "$tmp_k" /tmp/k_init >/dev/null 2>&1
   rm -f "$tmp_k"
 
   echo ">>> Formatting $USERDATA_DEV with LUKS2 (aes-xts-plain64, 512-bit, sha256, argon2id)..."
@@ -436,17 +457,26 @@ do_install() {
     echo "========================================================================"
     echo " INSTALL COMPLETE — LUKS2 FULL-DISK ENCRYPTION ENABLED"
     echo "========================================================================"
-    echo " INITIAL UNLOCK PASSPHRASE (10 chars):  $init_pass"
+    if [ "$auto_generated_pass" -eq 1 ]; then
+      echo " INITIAL UNLOCK PASSPHRASE (10 chars):  $init_pass"
+      echo ""
+      echo " Write this down for your first boot on the unl0kr keyboard!"
+    else
+      echo " Your custom LUKS2 boot passphrase is active (unl0kr layout: ${kb_layout})."
+    fi
     echo ""
-    echo " Write this down for your first boot on the unl0kr keyboard!"
-    echo ""
-    echo " How to change this passphrase right away (keeps all your data):"
-    echo "   1) Boot into TWRP:"
-    echo "        - From Ubuntu Touch Terminal:  sudo reboot recovery"
-    echo "        - Or power off and hold Vol+ + Power with USB connected"
-    echo "   2) In TWRP Terminal (no PC needed), run:"
-    echo "        /cache/a70-luks change-key"
-    echo "      (Or from PC via ADB: ./scripts/twrp-luks-open.sh --change-key)"
+    echo " How to change this passphrase anytime later (ZERO data loss):"
+    echo "   Option A — From PC via USB (works from BOTH Ubuntu Touch and TWRP):"
+    echo "     - If booted in Ubuntu Touch: enable Developer Mode"
+    echo "       (Settings -> About -> Developer mode, requires a screen lock PIN)"
+    echo "     - Run on your PC:  ./scripts/twrp-luks-open.sh --change-key"
+    echo "       (auto-detects Ubuntu Touch and helps reboot into TWRP)"
+    echo "   Option B — Directly on the phone in TWRP Terminal (no PC needed):"
+    echo "     1) Boot into TWRP:"
+    echo "          - From Ubuntu Touch Terminal:  sudo reboot recovery"
+    echo "          - Or power off and hold Vol+ + Power with USB connected"
+    echo "     2) In TWRP Terminal, run:"
+    echo "          /cache/a70-luks change-key"
     echo "========================================================================"
     echo ""
   else
@@ -458,9 +488,11 @@ do_install() {
     echo " Because userdata is pre-encrypted with LUKS2, you can enable a secret"
     echo " boot passphrase ANYTIME LATER with ZERO data loss:"
     echo ""
-    echo "   - From TWRP Terminal (no PC):  /cache/a70-luks enable-encryption"
-    echo "   - Or from PC via ADB:          ./scripts/twrp-luks-open.sh --enable-encryption"
-    echo "                                  (or ./scripts/encrypt-userdata-twrp.sh it)"
+    echo "   Option A — From PC via USB (works from BOTH Ubuntu Touch and TWRP):"
+    echo "     ./scripts/twrp-luks-open.sh --enable-encryption"
+    echo "     (or: ./scripts/encrypt-userdata-twrp.sh ${kb_layout})"
+    echo "   Option B — Directly on the phone in TWRP Terminal (no PC needed):"
+    echo "     /cache/a70-luks enable-encryption"
     echo "========================================================================"
     echo ""
   fi
